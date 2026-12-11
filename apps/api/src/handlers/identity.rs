@@ -100,6 +100,32 @@ pub async fn refuse_if_unverified(wallet: &str) -> Option<HttpResponse> {
     }
 }
 
+/// `refuse_if_unverified`, except for players who were already in the game when
+/// verification became a rule for every action (`players.grandfathered`).
+pub async fn refuse_unverified_newcomer(db: &sqlx::PgPool, wallet: &str) -> Option<HttpResponse> {
+    let grandfathered: bool = sqlx::query_scalar("SELECT grandfathered FROM players WHERE wallet_address = $1")
+        .bind(wallet)
+        .fetch_optional(db)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(false);
+    if grandfathered { return None; }
+    refuse_if_unverified(wallet).await
+}
+
+/// The same checks as the HTTP gate, for a WebSocket's first message.
+pub async fn refuse_socket(db: &sqlx::PgPool, token: &str, wallet: &str) -> Result<(), &'static str> {
+    crate::auth::verify_player_token_str(token, wallet)?;
+    if crate::services::fraud_blocklist::is_blocked_str(wallet) {
+        return Err("This wallet is blocked");
+    }
+    if refuse_unverified_newcomer(db, wallet).await.is_some() {
+        return Err("Verify with GoodDollar to play.");
+    }
+    Ok(())
+}
+
 pub async fn verify_identity(
     state: web::Data<AppState>,
     path: web::Path<String>,
@@ -193,6 +219,9 @@ pub async fn record_verification(
     let Ok(account) = wallet.parse::<Address>() else {
         return HttpResponse::BadRequest().json(json!({"error": "Invalid wallet address"}));
     };
+    // Whitelisted addresses are public on-chain, so without this anyone could record
+    // strangers as Valor verifications, each one a relay-paid transaction.
+    if let Err(resp) = crate::auth::verify_player_token(&req, &wallet) { return resp; }
 
     if !check_gooddollar_whitelisted(&wallet).await.unwrap_or(false) {
         return HttpResponse::Forbidden().json(json!({"error": "Wallet is not GoodDollar-verified"}));
