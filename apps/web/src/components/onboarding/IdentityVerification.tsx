@@ -6,6 +6,7 @@ import { useSignOut } from '@/hooks/useSignOut'
 import { useGoodDollarIdentity } from '@/hooks/useGoodDollarIdentity'
 import { recordVerificationThroughValor } from '@/lib/gooddollar'
 import { usePlayerStore } from '@/stores/usePlayerStore'
+import { useAuthedFetch } from '@/hooks/useAuthedFetch'
 
 interface Props {
   walletAddress: `0x${string}`
@@ -13,6 +14,7 @@ interface Props {
 }
 
 export default function IdentityVerification({ walletAddress, onVerified }: Props) {
+  const { send: authed } = useAuthedFetch()
   const setVerified    = usePlayerStore((s) => s.setVerified)
   const signOut = useSignOut()
   const { status, faceVerifyUrl, error, check, getFaceVerifyUrl, reset } = useGoodDollarIdentity()
@@ -33,7 +35,7 @@ export default function IdentityVerification({ walletAddress, onVerified }: Prop
       if (verified) {
         console.log('[IdentityVerification] handleVerify: verified, proceeding')
         setVerified(true)
-        recordVerificationThroughValor(walletAddress)
+        recordVerificationThroughValor(walletAddress, authed)
         setTimeout(onVerified, 900)
       } else {
         console.log('[IdentityVerification] handleVerify: not whitelisted')
@@ -99,7 +101,7 @@ export default function IdentityVerification({ walletAddress, onVerified }: Prop
       if (verified) {
         console.log('[IdentityVerification] handleRecheckAfterFV: verified, proceeding')
         setVerified(true)
-        recordVerificationThroughValor(walletAddress)
+        recordVerificationThroughValor(walletAddress, authed)
         setTimeout(onVerified, 900)
       } else {
         console.log('[IdentityVerification] handleRecheckAfterFV: still not whitelisted')
