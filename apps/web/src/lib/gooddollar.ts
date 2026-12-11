@@ -278,13 +278,15 @@ export async function checkWhitelistStatusReadOnly(
 // should ever wait on or fail over. Safe to call on every positive whitelist
 // result, including repeat visits from an already-verified wallet — the
 // backend is the one that dedupes (see POST /identity/verified).
-export function recordVerificationThroughValor(address: Address): void {
-  const api = process.env.NEXT_PUBLIC_API_URL ?? ''
-  fetch(`${api}/identity/verified`, {
+export function recordVerificationThroughValor(
+  address: Address,
+  send: (path: string, opts: RequestInit, address: string, authOpts?: { background?: boolean }) => Promise<Response>,
+): void {
+  send('/identity/verified', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ wallet_address: address }),
-  }).catch((err) => console.warn('[GoodDollar] recordVerificationThroughValor failed:', err))
+  }, address, { background: true }).catch((err) => console.warn('[GoodDollar] recordVerificationThroughValor failed:', err))
 }
 
 export async function getIdentityExpiryReadOnly(address: Address): Promise<IdentityExpiry> {

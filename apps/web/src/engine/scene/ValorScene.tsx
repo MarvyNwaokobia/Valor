@@ -4804,7 +4804,7 @@ export function ValorScene({ onOpStart, onOpCleared, onOpFailed, startMission, r
    *  session is confirmed (or the player is signed out); FALSE if the server can't be
    *  reached, which puts the scene on a Retry gate instead of into an uncounted run.
    *  Omitted at `/dev/verb`. */
-  onOpStart?: (level: number) => Promise<boolean> | void;
+  onOpStart?: (level: number) => Promise<boolean | 'verify'> | void;
   /** Fires when a campaign op is cleared — `/fight` uses it to record the real,
    *  server-authoritative reward (XP → rank → G$). Omitted at `/dev/verb`, which
    *  stays a self-contained sandbox. */
@@ -4906,7 +4906,7 @@ export function ValorScene({ onOpStart, onOpCleared, onOpFailed, startMission, r
   // fight begins. We freeze the sim and show a "connecting / retry" screen until that
   // token is confirmed, so a cold or asleep server can never let you play a run that
   // silently won't count. 'ok' = clear to fight; 'connecting' / 'error' = frozen.
-  const [gate, setGate] = useState<'ok' | 'connecting' | 'error'>('ok');
+  const [gate, setGate] = useState<'ok' | 'connecting' | 'error' | 'verify'>('ok');
   const gateRef = useRef(false);             // read by the frame loop to freeze the sim
   const gateConnectRef = useRef<(() => void) | null>(null); // Retry re-runs this
   // The PREVIOUS op's completion request. Starting the next op must wait for it: clearing
@@ -4932,7 +4932,8 @@ export function ValorScene({ onOpStart, onOpCleared, onOpFailed, startMission, r
         if (cancelled) return;
         const ok = await Promise.resolve(onOpStartRef.current?.(level));
         if (cancelled) return;
-        if (ok === false) { setGate('error'); gateRef.current = true; }      // frozen, offer Retry
+        if (ok === 'verify') { setGate('verify'); gateRef.current = true; }
+        else if (ok === false) { setGate('error'); gateRef.current = true; } // frozen, offer Retry
         else { setGate('ok'); gateRef.current = false; missionStartWall.current = performance.now(); }
       })();
     };
@@ -5900,8 +5901,8 @@ export function ValorScene({ onOpStart, onOpCleared, onOpFailed, startMission, r
           ) : (
             <>
               <div style={{ color: '#f59e0b' }}><Icon name="alert" size={44} /></div>
-              <div style={{ fontSize: 18, fontWeight: 700, letterSpacing: 3, marginTop: 16 }}>CAN&apos;T REACH THE SERVER</div>
-              <div style={{ fontSize: 12, color: '#7f8c99', letterSpacing: 1.5, marginTop: 8, maxWidth: 340, lineHeight: 1.5 }}>Your run won&apos;t count until you&apos;re connected. Tap Retry to wake the server and try again.</div>
+              <div style={{ fontSize: 18, fontWeight: 700, letterSpacing: 3, marginTop: 16 }}>{gate === 'verify' ? 'VERIFY TO PLAY' : <>CAN&apos;T REACH THE SERVER</>}</div>
+              <div style={{ fontSize: 12, color: '#7f8c99', letterSpacing: 1.5, marginTop: 8, maxWidth: 340, lineHeight: 1.5 }}>{gate === 'verify' ? <>GoodDollar doesn&apos;t show this wallet as verified. Verify from your profile, then tap Retry.</> : <>Your run won&apos;t count until you&apos;re connected. Tap Retry to wake the server and try again.</>}</div>
               <button onClick={retryConnect}
                 style={{ marginTop: 22, padding: '11px 30px', borderRadius: 10, border: '1.5px solid rgba(55,208,224,.6)', background: 'rgba(55,208,224,.12)', color: '#8fe6f2', fontWeight: 800, letterSpacing: 3, fontSize: 14, cursor: 'pointer', pointerEvents: 'auto' }}>
                 RETRY
