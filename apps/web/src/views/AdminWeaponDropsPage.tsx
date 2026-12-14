@@ -10,7 +10,7 @@ const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8080'
 const SESSION_KEY = 'valor-admin-session'
 
 interface MarketItem { id: string; name: string; category: string; price_g: number; on_chain_id: number | null }
-interface WeaponDropAdmin { id: string; item_id: string; item_name: string; starts_at: string; ends_at: string }
+interface WeaponDropAdmin { id: string; item_id: string; item_name: string; starts_at: string; ends_at: string; exclusive: boolean; teaser_hours: number; edition: number | null }
 
 function loadToken(): string | null {
   try {
@@ -119,6 +119,8 @@ export default function AdminWeaponDropsPage() {
   const [pickItem, setPickItem] = useState('')
   const [startsAt, setStartsAt] = useState('')
   const [endsAt, setEndsAt] = useState('')
+  const [exclusive, setExclusive] = useState(false)
+  const [teaserHours, setTeaserHours] = useState(24)
   const [msg, setMsg] = useState<string | null>(null)
 
   useEffect(() => { setToken(loadToken()); setReady(true) }, [])
@@ -155,15 +157,18 @@ export default function AdminWeaponDropsPage() {
     const endsIso = new Date(endsAt).toISOString()
     if (endsIso <= startsIso) { setMsg('The drop must end after it starts.'); return }
     const item = items.find((i) => i.id === pickItem)
-    if (!window.confirm(`Schedule "${item?.name}" as the weapon drop from ${new Date(startsIso).toLocaleString()} to ${new Date(endsIso).toLocaleString()}?`)) return
+    const confirmMsg = exclusive
+      ? `Schedule "${item?.name}" as an EXCLUSIVE drop from ${new Date(startsIso).toLocaleString()} to ${new Date(endsIso).toLocaleString()}? It can only be bought in this window — after it ends it's vaulted until you schedule a new one.`
+      : `Schedule "${item?.name}" as the weapon drop from ${new Date(startsIso).toLocaleString()} to ${new Date(endsIso).toLocaleString()}?`
+    if (!window.confirm(confirmMsg)) return
     setMsg(null)
     const res = await authed('/admin/weapon-drops', {
       method: 'POST',
-      body: JSON.stringify({ item_id: pickItem, starts_at: startsIso, ends_at: endsIso }),
+      body: JSON.stringify({ item_id: pickItem, starts_at: startsIso, ends_at: endsIso, exclusive, teaser_hours: teaserHours }),
     })
     const j = await res.json().catch(() => ({}))
     setMsg(res.ok ? 'Drop scheduled.' : (j as { error?: string }).error ?? 'Could not schedule drop')
-    if (res.ok) { setStartsAt(''); setEndsAt(''); await loadDrops() }
+    if (res.ok) { setStartsAt(''); setEndsAt(''); setExclusive(false); setTeaserHours(24); await loadDrops() }
   }
 
   async function cancel(d: WeaponDropAdmin) {
@@ -216,9 +221,11 @@ export default function AdminWeaponDropsPage() {
                     <p className="text-white font-bold flex items-center gap-2 flex-wrap">
                       {d.item_name}
                       <Badge tone={s.tone}>{s.label}</Badge>
+                      {d.exclusive && <Badge tone="red">exclusive{d.edition ? ` #${d.edition}` : ''}</Badge>}
                     </p>
                     <p className="text-slate-500 text-xs mt-0.5">
                       {new Date(d.starts_at).toLocaleString()} → {new Date(d.ends_at).toLocaleString()}
+                      {d.exclusive && s.label === 'ended' && ' · vaulted until rescheduled'}
                     </p>
                   </div>
                   <button onClick={() => void cancel(d)} className={BTN_DANGER}>Cancel</button>
@@ -244,6 +251,18 @@ export default function AdminWeaponDropsPage() {
                 <span className={LABEL}>Ends</span>
                 <input type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} className={INPUT} />
               </label>
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input type="checkbox" checked={exclusive} onChange={(e) => setExclusive(e.target.checked)} className="mt-0.5" />
+                <span className="text-xs text-slate-300 leading-snug">
+                  <span className="font-bold text-white">Exclusive drop</span> — only buyable in this window. After it ends it's vaulted (existing owners keep it) until you schedule a new window for it here.
+                </span>
+              </label>
+              {exclusive && (
+                <label className="flex flex-col gap-1.5">
+                  <span className={LABEL}>Teaser (hours before it goes live)</span>
+                  <input type="number" min={0} max={168} value={teaserHours} onChange={(e) => setTeaserHours(Math.max(0, Math.min(168, Number(e.target.value) || 0)))} className={INPUT} />
+                </label>
+              )}
               <button onClick={() => void schedule()} disabled={!pickItem || !startsAt || !endsAt} className={`${BTN_GOLD} py-2.5 mt-1`}>
                 Schedule drop
               </button>

@@ -132,8 +132,18 @@ export default function InventoryPanel({ inventory, walletAddress }: Props) {
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold" style={{ color }}>
+                <span className="text-xs font-bold flex items-center gap-1.5" style={{ color }}>
                   {item.rarity.toUpperCase()}
+                  {/* This item's MOST RECENT exclusive drop, not necessarily the one this
+                      copy was bought in — a rerun as a later edition relabels everyone's
+                      badge who already owned it. Fine while no gun has ever rerun. */}
+                  {item.drop_edition != null && (
+                    <span className="text-[9px] font-black px-1.5 py-0.5 rounded"
+                      style={{ background: 'rgba(234,179,8,0.15)', color: '#facc15', border: '1px solid rgba(234,179,8,0.4)' }}
+                      title={item.drop_state === 'vaulted' ? 'Exclusive drop, now vaulted' : 'Exclusive drop'}>
+                      DROP #{item.drop_edition}{item.drop_state === 'vaulted' ? ' · VAULTED' : ''}
+                    </span>
+                  )}
                 </span>
                 {inv.equipped && (
                   <span className="text-[9px] bg-valor-gold text-black px-1.5 py-0.5 rounded font-black">
