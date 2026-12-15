@@ -116,9 +116,6 @@ export default function HomePage() {
           background: 'linear-gradient(180deg, rgba(4,3,12,0.7) 0%, transparent 100%)',
         }}/>
 
-        {/* What's waiting for you: the weekly drop + today's G$ claim */}
-        <HomeRewards walletAddress={address as `0x${string}` | undefined} />
-
         {/* Corner scanlines */}
         <div className="absolute inset-0 pointer-events-none" style={{
           backgroundImage: 'repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.04) 2px, rgba(0,0,0,0.04) 4px)',
@@ -205,6 +202,11 @@ export default function HomePage() {
               Next rank reward: <span className="text-amber-400 font-bold">{formatGDollarNumber(nextReward)}</span>
             </span>
           </p>
+
+          {/* What's waiting for you: the weekly drop + today's G$ claim */}
+          <div className="mt-3">
+            <HomeRewards walletAddress={address as `0x${string}` | undefined} />
+          </div>
         </motion.div>
 
         {/* Action cards */}
