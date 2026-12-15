@@ -28,7 +28,11 @@ const POLL_MS = 15_000
  *     counts them as an active player. The server gives these 15 minutes before the
  *     relay sends them instead, and "Not now" hands one to the relay straight away.
  *
- * Anything rejected or failed is handed to the relay. If the tab closes, the server's
+ * Community joins and changes are the exception: the relay never sends them. They are the
+ * player's own transaction or nothing, so a declined or failed send just leaves the record
+ * waiting for the next visit (the server keeps it valid for 90 days).
+ *
+ * Anything else rejected or failed is handed to the relay. If the tab closes, the server's
  * worker sends it after the record's grace period. Nothing is lost.
  */
 export default function OnchainOutbox({ wallet }: { wallet: string }) {
@@ -154,7 +158,9 @@ export default function OnchainOutbox({ wallet }: { wallet: string }) {
   }, [toSign, post])
 
   if (!external || onboarding || toSign.length === 0) return null
-  const what = toSign[0].kind === 'character' ? 'your new character' : 'your run'
+  const what = toSign[0].kind === 'character' ? 'your new character'
+    : toSign[0].kind === 'community' ? 'your community'
+    : 'your run'
   return (
     <div
       role="dialog"

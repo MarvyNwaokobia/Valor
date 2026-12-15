@@ -211,7 +211,13 @@ pub async fn join(
     .execute(&state.db)
     .await
     {
-        Ok(_) => HttpResponse::Ok().json(json!({"ok": true, "group": {"slug": g.slug, "name": g.name}})),
+        Ok(done) => {
+            // A new membership is a transaction the player's own wallet sends (no relay).
+            if done.rows_affected() == 1 {
+                crate::services::community::record_change(&state.db, state.chain.as_ref(), &wallet, &g.slug).await;
+            }
+            HttpResponse::Ok().json(json!({"ok": true, "group": {"slug": g.slug, "name": g.name}}))
+        }
         Err(e) => {
             tracing::error!("group join failed: {}", e);
             HttpResponse::InternalServerError().json(json!({"error": "Database error"}))
@@ -241,7 +247,12 @@ pub async fn leave(req: HttpRequest, state: web::Data<AppState>, path: web::Path
         .execute(&state.db)
         .await
     {
-        Ok(_) => HttpResponse::Ok().json(json!({"ok": true})),
+        Ok(done) => {
+            if done.rows_affected() == 1 {
+                crate::services::community::record_change(&state.db, state.chain.as_ref(), &wallet, "").await;
+            }
+            HttpResponse::Ok().json(json!({"ok": true}))
+        }
         Err(e) => {
             tracing::error!("group leave failed: {}", e);
             HttpResponse::InternalServerError().json(json!({"error": "Database error"}))
