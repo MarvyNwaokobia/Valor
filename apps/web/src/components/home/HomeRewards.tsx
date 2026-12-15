@@ -83,12 +83,14 @@ function WeeklyDropPill() {
 
 /**
  * The home page's rewards dock: what's waiting for you right now — the weekly
- * weapon drop and today's G$ claim. Sits over the top-left of the portrait.
+ * weapon drop and today's G$ claim. Sits inside the Arena Status card, not
+ * over the portrait — it used to float on top of the character art, which
+ * read as a stray notification rather than page content.
  */
 export default function HomeRewards({ walletAddress }: { walletAddress: `0x${string}` | undefined }) {
   return (
     <motion.div
-      className="absolute top-3 left-3 right-3 z-10 flex flex-col items-start gap-2"
+      className="flex flex-col items-start gap-2"
       initial={{ opacity: 0, x: -12 }}
       animate={{ opacity: 1, x: 0 }}
       transition={{ duration: 0.45, delay: 0.35 }}
