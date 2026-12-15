@@ -11,6 +11,11 @@
 const SOURCE = 'https://raw.githubusercontent.com/MarvyNwaokobia/Analytics/main/docs/'
 const BASE = '/stats/'
 const CACHE_SECONDS = 300
+// The feed refreshes in about 30 seconds after a run, so it gets a much shorter
+// window than the page and images. GitHub's raw host also caches each URL for 5
+// minutes (max-age=300), so the feed is fetched under a 30-second cache-buster
+// key to skip that layer and read the file as it is now.
+const FEED_SECONDS = 30
 
 // Always run on request. Left to Next's defaults, this handler was turned into a
 // static page whose fetch cache never refreshed: it kept serving the 23 Nov 10:10
@@ -36,13 +41,18 @@ export async function GET(_req: Request, ctx: { params: Promise<{ path?: string[
   const file = path.length ? path.join('/') : 'index.html'
   if (!ALLOWED.test(file)) return new Response('Not found', { status: 404 })
 
-  const upstream = await fetch(SOURCE + file, { cache: 'no-store' })
+  const isFeed = file === 'valor.json'
+  const bust = isFeed ? `?v=${Math.floor(Date.now() / (FEED_SECONDS * 1000))}` : ''
+  const upstream = await fetch(SOURCE + file + bust, { cache: 'no-store' })
   if (!upstream.ok) return new Response('Dashboard unavailable', { status: 502 })
 
   const ext = file.split('.').pop() ?? ''
   const headers = {
     'Content-Type': TYPES[ext] ?? 'application/octet-stream',
-    'Cache-Control': `public, s-maxage=${CACHE_SECONDS}, stale-while-revalidate=${CACHE_SECONDS * 6}`,
+    // No stale-while-revalidate on the feed: a reload would show the old copy first.
+    'Cache-Control': isFeed
+      ? `public, s-maxage=${FEED_SECONDS}`
+      : `public, s-maxage=${CACHE_SECONDS}, stale-while-revalidate=${CACHE_SECONDS * 6}`,
   }
 
   if (ext !== 'html') return new Response(upstream.body, { headers })
