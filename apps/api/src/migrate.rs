@@ -135,6 +135,9 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("fix_supply_stock_cap.sql",  include_str!("../migrations/fix_supply_stock_cap.sql")),
     // After add_class_guns_onchain.sql: schedules the Breacher 12 / Longhorn .44 as exclusive drops.
     ("add_exclusive_drops.sql",   include_str!("../migrations/add_exclusive_drops.sql")),
+    ("add_consumable_items.sql",  include_str!("../migrations/add_consumable_items.sql")),
+    // Must come after add_consumable_items.sql, whose rows it updates.
+    ("add_consumable_items_onchain.sql", include_str!("../migrations/add_consumable_items_onchain.sql")),
 ];
 
 /// Apply every migration not yet recorded, in order, each in its own transaction. Called
