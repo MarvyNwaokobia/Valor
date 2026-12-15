@@ -63,12 +63,15 @@ pub struct RelayPurchaseRequest {
     pub pay_key: Option<String>,
 }
 
-/// An off-chain item that is still CHARGED its price: weapons. (The older
-/// off-chain items — ammo, attachments, field kit — are recorded without a
-/// charge.) Registering a gun on-chain needs the Safe, so new guns are sold this
-/// way instead: the player's permit pays the reward pool directly.
+/// An off-chain item that is still CHARGED its price: weapons and consumables.
+/// (The older off-chain items — ammo, attachments, field kit — are recorded
+/// without a charge.) Registering an item on-chain needs the Safe, so new guns
+/// and new consumables are sold this way instead: the player's permit pays the
+/// reward pool directly.
 pub fn charges_offchain(item: &Item) -> bool {
-    item.on_chain_id.is_none() && item.category == "weapon" && item.price_g > rust_decimal::Decimal::ZERO
+    item.on_chain_id.is_none()
+        && (item.category == "weapon" || item.category == "consumable")
+        && item.price_g > rust_decimal::Decimal::ZERO
 }
 
 /// A purchase or gift tx the player sent themselves: it must have succeeded and carry
