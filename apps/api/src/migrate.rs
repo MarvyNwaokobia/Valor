@@ -70,6 +70,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("add_player_groups.sql",    include_str!("../migrations/add_player_groups.sql")),
     // Logs changes to group_members; must come after add_player_groups.sql (it backfills from it).
     ("add_community_chain.sql",  include_str!("../migrations/add_community_chain.sql")),
+    ("add_telegram_links.sql",   include_str!("../migrations/add_telegram_links.sql")),
     ("add_ambassadors.sql",      include_str!("../migrations/add_ambassadors.sql")),
     // Needs player_groups (FK), so it must come after add_player_groups.sql.
     ("add_season_payout_group.sql", include_str!("../migrations/add_season_payout_group.sql")),

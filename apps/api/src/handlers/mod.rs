@@ -25,6 +25,7 @@ pub mod ledger;
 pub mod debts;
 pub mod gas;
 pub mod onchain;
+pub mod telegram;
 pub mod admin;
 pub mod consistency;
 pub mod client_errors;
@@ -89,6 +90,8 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
         .route("/ws/chat", web::get().to(chat_ws::chat_ws))
         // Public lobby snapshot: online players, live Face-Offs, open co-op parties.
         .route("/multiplayer/live", web::get().to(multiplayer::live))
+        // Telegram calls this itself; its secret-token header is the only proof (see gate.rs).
+        .route("/telegram/webhook", web::post().to(telegram::webhook))
         .service(
             web::scope("/identity")
                 .route("/verify/{wallet}", web::get().to(identity::verify_identity))
@@ -128,6 +131,9 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
                 .route("/{wallet}/debt", web::get().to(debts::get_debt))
                 .route("/{wallet}/settle-debt", web::post().to(debts::settle_debt))
                 .route("/{wallet}/gas-topup", web::post().to(gas::gas_topup))
+                .route("/{wallet}/telegram", web::get().to(telegram::status))
+                .route("/{wallet}/telegram/link", web::post().to(telegram::link))
+                .route("/{wallet}/telegram/verify", web::post().to(telegram::verify))
                 .route("/{wallet}/onchain", web::get().to(onchain::pending))
                 .route("/{wallet}/onchain/{id}/sent", web::post().to(onchain::sent))
                 .route("/{wallet}/onchain/{id}/relay", web::post().to(onchain::relay))

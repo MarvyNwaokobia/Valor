@@ -118,15 +118,16 @@ const ROW_COLS: &str = "id, kind, record_id, wallet, to_addr, data, meta, status
 
 /// The records a wallet should send now, oldest first.
 pub async fn pending_for(db: &sqlx::PgPool, wallet: &str) -> Vec<Value> {
-    let rows: Vec<(Uuid, String, String, String, bool)> = sqlx::query_as(
+    let rows: Vec<(Uuid, String, String, String, bool, bool)> = sqlx::query_as(
         "SELECT id, kind, to_addr, data,
                 -- COALESCE: with no flag the comparison is NULL, not false, and a NULL here
                 -- fails the whole read (every player got an empty list on 2026-12-04).
-                COALESCE(kind = 'character' OR meta->>'player_sends' = 'true', false) AS player_sends
+                COALESCE(kind = 'character' OR meta->>'player_sends' = 'true', false) AS player_sends,
+                COALESCE(meta->>'telegram' = 'true', false) AS telegram
          FROM onchain_outbox
          WHERE wallet = $1 AND status = 'issued'
            -- Community records stay valid for 90 days and only the player can send them.
-           AND (created_at > now() - interval '6 days' OR (kind = 'community' AND created_at > now() - interval '85 days'))
+           AND (created_at > now() - interval '6 days' OR ((kind = 'community' OR meta->>'player_only' = 'true') AND created_at > now() - interval '85 days'))
          ORDER BY created_at ASC LIMIT 50",
     )
     .bind(wallet)
@@ -138,7 +139,7 @@ pub async fn pending_for(db: &sqlx::PgPool, wallet: &str) -> Vec<Value> {
     });
     // `player_sends`: an external wallet sends this one itself (one prompt); every other
     // record it hands to the relay. Magic wallets send all of them, silently.
-    rows.into_iter().map(|(id, kind, to, data, ps)| json!({"id": id, "kind": kind, "to": to, "data": data, "player_sends": ps})).collect()
+    rows.into_iter().map(|(id, kind, to, data, ps, tg)| json!({"id": id, "kind": kind, "to": to, "data": data, "player_sends": ps, "telegram": tg})).collect()
 }
 
 /// The player's wallet sent the record; remember its hash. Only the owning wallet
@@ -148,7 +149,7 @@ pub async fn mark_player_sent(db: &sqlx::PgPool, id: Uuid, wallet: &str, tx_hash
         // A community record has no relay time (see PLAYER_ONLY_SECS); once the player has
         // sent it, the worker gets to check it a couple of minutes later.
         "UPDATE onchain_outbox SET status = 'player_sent', tx_hash = $3, sent_at = now(),
-                relay_after = CASE WHEN kind = 'community' THEN now() + interval '2 minutes' ELSE relay_after END
+                relay_after = CASE WHEN kind = 'community' OR meta->>'player_only' = 'true' THEN now() + interval '2 minutes' ELSE relay_after END
          WHERE id = $1 AND wallet = $2 AND status = 'issued'",
     )
     .bind(id).bind(wallet).bind(tx_hash)
@@ -219,10 +220,11 @@ async fn settle(db: &sqlx::PgPool, chain: &ChainWriter, row: Row, relay_now: boo
         }
     }
 
-    // A community change is the player's alone: never relayed. If their transaction did
+    // A community change (or any record flagged `player_only`, like the Telegram one) is the
+    // player's alone: never relayed. If their transaction did
     // not land (it reverted, or never got mined) the record goes back to waiting for the
     // next time they open the app, until it has failed too many times.
-    if kind == SignedKind::Community {
+    if kind == SignedKind::Community || row.meta.get("player_only").and_then(|v| v.as_bool()) == Some(true) {
         if row.status == "player_sent" {
             let give_up = row.attempts + 1 >= COMMUNITY_MAX_ATTEMPTS;
             let _ = sqlx::query(
@@ -351,6 +353,12 @@ async fn on_landed(db: &sqlx::PgPool, chain: &ChainWriter, row: &Row, kind: Sign
         SignedKind::Battle => {
             if let (Some(bid), Some(hash)) = (s("battle_id").and_then(|b| Uuid::parse_str(&b).ok()), tx.as_deref()) {
                 crate::handlers::battles::record_battle_chain_tx(db, bid, crate::services::chain_id::ChainId::Celo, hash).await;
+            }
+        }
+        SignedKind::Attempt if m.get("telegram").and_then(|v| v.as_bool()) == Some(true) => {
+            if let Some(hash) = tx.as_deref() {
+                let _ = sqlx::query("UPDATE telegram_links SET tx_hash = $2 WHERE wallet_address = $1")
+                    .bind(&row.wallet).bind(hash).execute(db).await;
             }
         }
         SignedKind::Attempt => {
@@ -684,6 +692,60 @@ mod e2e {
         let n: i64 = sqlx::query_scalar("SELECT count(*) FROM onchain_outbox WHERE kind = 'community' AND wallet = $1 AND status = 'issued'")
             .bind(other).fetch_one(&db).await.unwrap();
         assert_eq!(n, 0, "the unsent join was replaced and the leave needs no record");
+    }
+
+    /// A verified Telegram join is recorded on-chain by the player's own wallet, once,
+    /// with no relay fallback. Same environment as the community test.
+    #[tokio::test]
+    #[allow(non_snake_case)]
+    async fn telegram_join_is_player_only() {
+        if std::env::var("COMMUNITY_E2E").ok().as_deref() != Some("1") { return; }
+        let db = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap()).await.unwrap();
+        crate::migrate::run(&db).await.expect("migrations");
+        let chain = ChainWriter::from_env().expect("chain env");
+        assert!(chain.refresh_signed_records_live().await);
+        let wallet = LocalWallet::from_bytes(&ethers::utils::keccak256("valor-telegram-e2e-player")).unwrap().with_chain_id(42220u64);
+        let addr: Address = wallet.address();
+        let player_str = format!("{:?}", addr);
+        let PLAYER: &str = player_str.as_str();
+        let provider = Provider::<Http>::try_from(std::env::var("CELO_RPC_URL").unwrap()).unwrap();
+        provider.request::<_, ()>("anvil_setBalance", (addr, "0x56BC75E2D63100000")).await.unwrap();
+        let client = SignerMiddleware::new(provider, wallet);
+
+        // Linked but not verified: nothing is issued.
+        sqlx::query("INSERT INTO telegram_links (wallet_address, telegram_user_id, linked_at) VALUES ($1, 424242, now())")
+            .bind(PLAYER).execute(&db).await.unwrap();
+        crate::services::telegram::issue_record(&db, &chain, PLAYER).await;
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM onchain_outbox WHERE wallet = $1").bind(PLAYER).fetch_one(&db).await.unwrap();
+        assert_eq!(n, 0, "an unverified wallet gets no record");
+
+        // Verified: one record, player only. Issuing again changes nothing.
+        sqlx::query("UPDATE telegram_links SET verified_at = now() WHERE wallet_address = $1").bind(PLAYER).execute(&db).await.unwrap();
+        crate::services::telegram::issue_record(&db, &chain, PLAYER).await;
+        crate::services::telegram::issue_record(&db, &chain, PLAYER).await;
+        let rows: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
+            "SELECT id, to_addr, data, relay_after > now() + interval '1 year' FROM onchain_outbox WHERE wallet = $1")
+            .bind(PLAYER).fetch_all(&db).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].3, "no relay time");
+        let pending = pending_for(&db, PLAYER).await;
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0]["player_sends"], true);
+        assert_eq!(settle_id(&db, &chain, rows[0].0, true).await, "player_only", "a relay request is refused");
+        assert_eq!(sweep(&db, &chain).await.0, 0);
+
+        // The player's wallet sends it; it lands as theirs and the link remembers the tx.
+        let req = TransactionRequest::new().to(Address::from_str(&rows[0].1).unwrap()).data(Bytes::from_str(&rows[0].2).unwrap()).gas(300_000u64);
+        let rc = client.send_transaction(req, None).await.unwrap().await.unwrap().unwrap();
+        assert_eq!(rc.from, addr);
+        let hash = format!("{:?}", rc.transaction_hash);
+        assert!(mark_player_sent(&db, rows[0].0, PLAYER, &hash).await);
+        assert_eq!(settle_id(&db, &chain, rows[0].0, false).await, "landed");
+        let logged: Option<String> = sqlx::query_scalar("SELECT tx_hash FROM telegram_links WHERE wallet_address = $1").bind(PLAYER).fetch_one(&db).await.unwrap();
+        assert_eq!(logged.as_deref(), Some(hash.as_str()));
+        crate::services::telegram::issue_record(&db, &chain, PLAYER).await;
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM onchain_outbox WHERE wallet = $1").bind(PLAYER).fetch_one(&db).await.unwrap();
+        assert_eq!(n, 1, "once landed it is never issued again");
     }
 
     /// A 15,000 G$ season prize goes out as two signed claims with a day's grace.
