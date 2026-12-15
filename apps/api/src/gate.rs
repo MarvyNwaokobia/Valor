@@ -40,6 +40,8 @@ pub fn gate_for(method: &Method, path: &str) -> Gate {
         ["players", "login"] => Gate::Open,
         // Crash reports, including from pages that died before signing in.
         ["client-errors"] => Gate::Open,
+        // Telegram calling us: it carries no session, only the secret token the handler checks.
+        ["telegram", "webhook"] => Gate::Open,
         // Only reports and finishes an approval GoodDollar made; newcomers have no session.
         ["identity", "sync"] => Gate::Open,
 
@@ -166,6 +168,13 @@ mod tests {
         for path in ["/players/0xabc/transfer", "/duels", "/duels/1/accept", "/endless/wave", "/items/1/purchase-relay", "/items/1/gift"] {
             assert_eq!(gate_for(&Method::POST, path), Gate::Open, "{path}");
         }
+    }
+
+    #[test]
+    fn only_the_telegram_webhook_is_open_and_linking_needs_a_verified_session() {
+        assert_eq!(gate_for(&Method::POST, "/telegram/webhook"), Gate::Open);
+        assert_eq!(gate_for(&Method::POST, "/players/0xabc/telegram/link"), Gate::Verified);
+        assert_eq!(gate_for(&Method::POST, "/players/0xabc/telegram/verify"), Gate::Verified);
     }
 
     #[test]

@@ -1124,8 +1124,8 @@ pub struct SignedTx {
 
 /// How long a signed record stays valid. Long, so the relay fallback can reuse it.
 const SIGNED_TTL_SECS: u64 = 7 * 24 * 60 * 60;
-/// A community record's validity (see `sign_community`).
-pub const COMMUNITY_TTL_SECS: u64 = 90 * 24 * 60 * 60;
+/// Validity of a record only the player can send (community, Telegram): they may come back weeks later.
+pub const PLAYER_ONLY_TTL_SECS: u64 = 90 * 24 * 60 * 60;
 
 fn eip712_domain(name: &str, chain_id: u64, verifying: Address) -> [u8; 32] {
     use ethers::abi::{encode, Token};
@@ -1212,7 +1212,7 @@ impl ChainWriter {
     /// comes back weeks later must still be able to: a much longer validity than other records.
     pub fn sign_community(&self, id: [u8; 32], player: Address, slug: &str, seq: u64) -> SignedTx {
         use ethers::abi::Token;
-        let dl = Self::deadline_in(COMMUNITY_TTL_SECS);
+        let dl = Self::deadline_in(PLAYER_ONLY_TTL_SECS);
         let sh = Self::record_struct(SignedKind::Community, vec![
             fb(id), Token::Address(player), str_hash(slug), Token::Uint(U256::from(seq)), Token::Uint(dl),
         ]);
@@ -1249,8 +1249,17 @@ impl ChainWriter {
     }
 
     pub fn sign_attempt(&self, attempt_id: [u8; 32], player: Address, mode: &str) -> SignedTx {
+        self.sign_attempt_ttl(attempt_id, player, mode, SIGNED_TTL_SECS)
+    }
+
+    /// An attempt record that only the player sends (no relay), valid long enough to wait for them.
+    pub fn sign_attempt_player_only(&self, attempt_id: [u8; 32], player: Address, mode: &str) -> SignedTx {
+        self.sign_attempt_ttl(attempt_id, player, mode, PLAYER_ONLY_TTL_SECS)
+    }
+
+    fn sign_attempt_ttl(&self, attempt_id: [u8; 32], player: Address, mode: &str, ttl_secs: u64) -> SignedTx {
         use ethers::abi::Token;
-        let dl = Self::deadline();
+        let dl = Self::deadline_in(ttl_secs);
         let sh = Self::record_struct(SignedKind::Attempt, vec![fb(attempt_id), Token::Address(player), str_hash(mode), Token::Uint(dl)]);
         let sig = self.sign_struct("ValorGameRecord", self.contract.address(), sh);
         let data = self.contract.record_attempt_signed(attempt_id, player, mode.to_string(), dl, sig).calldata().expect("calldata");

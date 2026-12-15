@@ -22,6 +22,7 @@ pub async fn pending(req: HttpRequest, state: web::Data<AppState>, path: web::Pa
     // community record the first time their outbox is read afterwards.
     if let (true, Some(chain)) = (live, state.chain.as_ref()) {
         crate::services::community::issue_latest(&state.db, chain, &wallet).await;
+        crate::services::telegram::issue_record(&state.db, chain, &wallet).await;
     }
     let items = if live { outbox::pending_for(&state.db, &wallet).await } else { vec![] };
     HttpResponse::Ok().json(json!({ "live": live, "items": items }))

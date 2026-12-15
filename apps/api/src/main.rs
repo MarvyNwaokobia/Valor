@@ -192,6 +192,9 @@ async fn main() -> anyhow::Result<()> {
     // services::scheduler's module doc for why.
     services::scheduler::spawn(app_state.clone());
 
+    // Tells Telegram where to send bot messages, when Telegram verification is configured.
+    tokio::spawn(handlers::telegram::register_webhook_at_boot());
+
     HttpServer::new(move || {
         let origins = allowed_origins.clone();
         let cors = Cors::default()
