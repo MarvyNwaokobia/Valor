@@ -11,11 +11,33 @@
 const SOURCE = 'https://raw.githubusercontent.com/MarvyNwaokobia/Analytics/main/docs/'
 const BASE = '/stats/'
 const CACHE_SECONDS = 300
-// The feed refreshes in about 30 seconds after a run, so it gets a much shorter
-// window than the page and images. GitHub's raw host also caches each URL for 5
-// minutes (max-age=300), so the feed is fetched under a 30-second cache-buster
-// key to skip that layer and read the file as it is now.
+// The feed is rebuilt in about 30 seconds after a run, so the page and feed get a
+// short window. GitHub's raw host caches every file for 5 minutes and ignores the
+// query string in its cache key, so a cache-buster does nothing there. The page and
+// the feed are therefore read through GitHub's contents API, which returns the file
+// as it is now. It allows 60 unauthenticated calls an hour per IP, so on a 403 or
+// 429 the route falls back to raw (at most 5 minutes behind). Set GITHUB_TOKEN to
+// lift the limit. Images never change, so they stay on raw.
+const API = 'https://api.github.com/repos/MarvyNwaokobia/Analytics/contents/docs/'
 const FEED_SECONDS = 30
+const PAGE_SECONDS = 60
+
+async function fetchUpstream(file: string, fresh: boolean): Promise<Response> {
+  if (fresh) {
+    const headers: Record<string, string> = {
+      Accept: 'application/vnd.github.raw+json',
+      'User-Agent': 'valor-stats',
+    }
+    if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`
+    try {
+      const r = await fetch(`${API}${file}?ref=main`, { cache: 'no-store', headers })
+      if (r.ok) return r
+    } catch {
+      // fall through to raw
+    }
+  }
+  return fetch(SOURCE + file, { cache: 'no-store' })
+}
 
 // Always run on request. Left to Next's defaults, this handler was turned into a
 // static page whose fetch cache never refreshed: it kept serving the 23 Nov 10:10
@@ -42,17 +64,19 @@ export async function GET(_req: Request, ctx: { params: Promise<{ path?: string[
   if (!ALLOWED.test(file)) return new Response('Not found', { status: 404 })
 
   const isFeed = file === 'valor.json'
-  const bust = isFeed ? `?v=${Math.floor(Date.now() / (FEED_SECONDS * 1000))}` : ''
-  const upstream = await fetch(SOURCE + file + bust, { cache: 'no-store' })
+  const isPage = file === 'index.html'
+  const upstream = await fetchUpstream(file, isFeed || isPage)
   if (!upstream.ok) return new Response('Dashboard unavailable', { status: 502 })
 
   const ext = file.split('.').pop() ?? ''
   const headers = {
     'Content-Type': TYPES[ext] ?? 'application/octet-stream',
-    // No stale-while-revalidate on the feed: a reload would show the old copy first.
+    // No stale-while-revalidate on the feed or page: a reload would show the old copy first.
     'Cache-Control': isFeed
       ? `public, s-maxage=${FEED_SECONDS}`
-      : `public, s-maxage=${CACHE_SECONDS}, stale-while-revalidate=${CACHE_SECONDS * 6}`,
+      : isPage
+        ? `public, s-maxage=${PAGE_SECONDS}`
+        : `public, s-maxage=${CACHE_SECONDS}, stale-while-revalidate=${CACHE_SECONDS * 6}`,
   }
 
   if (ext !== 'html') return new Response(upstream.body, { headers })
