@@ -19,6 +19,8 @@ abigen!(
         function recordBattleSigned(bytes32 battleId, address winner, address loser, uint8 xpWinner, uint8 xpLoser, bool isBot, uint256 deadline, bytes sig) external
         function recordRankUpSigned(bytes32 id, address player, string newRank, uint256 deadline, bytes sig) external
         function recordAttemptSigned(bytes32 attemptId, address player, string mode, uint256 deadline, bytes sig) external
+        function recordCommunityChangeSigned(bytes32 id, address player, string slug, uint256 seq, uint256 deadline, bytes sig) external
+        function communitySeq(address player) external view returns (uint256)
         function isRecorded(bytes32 typehash, bytes32 id) external view returns (bool)
         function domainSeparator() external view returns (bytes32)
     ]"#
@@ -110,6 +112,9 @@ pub struct ChainWriter {
     // (pay / payWithPermit / payFor): G$ moves then go through the pool from the
     // player's own wallet instead of the relay's transferFrom.
     payments_live: Arc<std::sync::atomic::AtomicBool>,
+    // True once PLAYER_SENT_TX=1 AND GameRecord has the community functions
+    // (recordCommunityChangeSigned). Community changes are signed only then.
+    community_live: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Marker prefix on any error caused by the RELAY being out of CELO, rather than by
@@ -248,7 +253,7 @@ impl ChainWriter {
         let g_token = Arc::new(GDollarToken::new(g_token_addr, client.clone()));
 
         tracing::info!("ChainWriter ready — game_record={}", contract_addr);
-        Some(Self { contract, client, rank_pools, marketplace, reward_pool, endless_pool, g_token, tx_lock: Arc::new(tokio::sync::Mutex::new(())), signed_live: Arc::new(std::sync::atomic::AtomicBool::new(false)), payments_live: Arc::new(std::sync::atomic::AtomicBool::new(false)) })
+        Some(Self { contract, client, rank_pools, marketplace, reward_pool, endless_pool, g_token, tx_lock: Arc::new(tokio::sync::Mutex::new(())), signed_live: Arc::new(std::sync::atomic::AtomicBool::new(false)), payments_live: Arc::new(std::sync::atomic::AtomicBool::new(false)), community_live: Arc::new(std::sync::atomic::AtomicBool::new(false)) })
     }
 
     pub async fn claim_character(
@@ -1076,21 +1081,21 @@ impl ChainWriter {
 
 /// Which kind of signed record, and therefore which contract and "already landed" check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SignedKind { Character, Battle, Attempt, RankUp, RewardMain, RewardEndless, Payment }
+pub enum SignedKind { Character, Battle, Attempt, RankUp, RewardMain, RewardEndless, Payment, Community }
 
 impl SignedKind {
     pub fn as_str(self) -> &'static str {
         match self {
             SignedKind::Character => "character", SignedKind::Battle => "battle", SignedKind::Attempt => "attempt",
             SignedKind::RankUp => "rank_up", SignedKind::RewardMain => "reward_main", SignedKind::RewardEndless => "reward_endless",
-            SignedKind::Payment => "payment",
+            SignedKind::Payment => "payment", SignedKind::Community => "community",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "character" => SignedKind::Character, "battle" => SignedKind::Battle, "attempt" => SignedKind::Attempt,
             "rank_up" => SignedKind::RankUp, "reward_main" => SignedKind::RewardMain, "reward_endless" => SignedKind::RewardEndless,
-            "payment" => SignedKind::Payment,
+            "payment" => SignedKind::Payment, "community" => SignedKind::Community,
             _ => return None,
         })
     }
@@ -1102,6 +1107,7 @@ impl SignedKind {
             SignedKind::RankUp => "RankUp(bytes32 id,address player,string newRank,uint256 deadline)",
             SignedKind::RewardMain | SignedKind::RewardEndless => "Reward(address player,uint256 amount,bytes32 ref,uint256 deadline)",
             SignedKind::Payment => "PlayerPayment",
+            SignedKind::Community => "CommunityChange(bytes32 id,address player,string slug,uint256 seq,uint256 deadline)",
         })
     }
 }
@@ -1118,6 +1124,8 @@ pub struct SignedTx {
 
 /// How long a signed record stays valid. Long, so the relay fallback can reuse it.
 const SIGNED_TTL_SECS: u64 = 7 * 24 * 60 * 60;
+/// A community record's validity (see `sign_community`).
+pub const COMMUNITY_TTL_SECS: u64 = 90 * 24 * 60 * 60;
 
 fn eip712_domain(name: &str, chain_id: u64, verifying: Address) -> [u8; 32] {
     use ethers::abi::{encode, Token};
@@ -1169,6 +1177,11 @@ impl ChainWriter {
         };
         let was = self.payments_live.swap(pay, std::sync::atomic::Ordering::Relaxed);
         if was != pay { tracing::info!("player payments through the pool live = {}", pay); }
+        // Only an upgraded GameRecord answers communitySeq(); an older one would revert
+        // every community record, so none are signed until it does.
+        let community = live && self.contract.community_seq(Address::zero()).call().await.is_ok();
+        let was = self.community_live.swap(community, std::sync::atomic::Ordering::Relaxed);
+        if was != community { tracing::info!("community records live = {}", community); }
         live
     }
 
@@ -1178,9 +1191,34 @@ impl ChainWriter {
         ethers::types::Bytes::from(sig.to_vec())
     }
 
-    fn deadline() -> U256 {
+    fn deadline() -> U256 { Self::deadline_in(SIGNED_TTL_SECS) }
+
+    fn deadline_in(ttl_secs: u64) -> U256 {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        U256::from(now + SIGNED_TTL_SECS)
+        U256::from(now + ttl_secs)
+    }
+
+    /// The on-chain sequence number of this player's last community record (0 = none).
+    pub async fn contract_community_seq(&self, player: Address) -> u64 {
+        self.contract.community_seq(player).call().await.map(|v| v.as_u64()).unwrap_or(0)
+    }
+
+    pub fn community_live(&self) -> bool {
+        self.community_live.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Sign a community change: the player's whole new state (`slug`, "" = none) and a
+    /// rising `seq`. The player's own wallet sends it; nobody relays it, so a player who
+    /// comes back weeks later must still be able to: a much longer validity than other records.
+    pub fn sign_community(&self, id: [u8; 32], player: Address, slug: &str, seq: u64) -> SignedTx {
+        use ethers::abi::Token;
+        let dl = Self::deadline_in(COMMUNITY_TTL_SECS);
+        let sh = Self::record_struct(SignedKind::Community, vec![
+            fb(id), Token::Address(player), str_hash(slug), Token::Uint(U256::from(seq)), Token::Uint(dl),
+        ]);
+        let sig = self.sign_struct("ValorGameRecord", self.contract.address(), sh);
+        let data = self.contract.record_community_change_signed(id, player, slug.to_string(), U256::from(seq), dl, sig).calldata().expect("calldata");
+        SignedTx { kind: SignedKind::Community, to: self.contract.address(), data, id }
     }
 
     fn record_struct(kind: SignedKind, fields: Vec<ethers::abi::Token>) -> [u8; 32] {
@@ -1349,6 +1387,20 @@ mod signed_tests {
         assert_eq!(hex::encode(digest), REWARD_VECTOR);
     }
 
+    // Printed by contracts/test/SignedRecords.t.sol `test_Community_DigestVector`.
+    #[test]
+    fn community_digest_matches_contract_vector() {
+        use ethers::abi::Token;
+        let record: Address = "0xd4ec6dB553E206cdf741448F94bD3B02D81c8571".parse().unwrap();
+        let player: Address = "0x00000000000000000000000000000000000000aa".parse().unwrap();
+        let id = ethers::utils::keccak256("vector-community");
+        let sh = ChainWriter::record_struct(SignedKind::Community, vec![
+            fb(id), Token::Address(player), str_hash("lautech"), Token::Uint(U256::from(7u64)), Token::Uint(U256::from(2_000_000_000u64)),
+        ]);
+        let digest = eip712_digest(eip712_domain("ValorGameRecord", CELO_CHAIN_ID, record), sh);
+        assert_eq!(hex::encode(digest), COMMUNITY_VECTOR);
+    }
+
     /// Checks verify_marketplace_tx against a real purchase on a local Celo fork.
     /// Skipped unless VERIFY_TX (hash) and VERIFY_BUYER are set with the chain env.
     #[tokio::test]
@@ -1364,6 +1416,7 @@ mod signed_tests {
     }
 
     const BATTLE_VECTOR: &str = "8c4c6356d23632fadd7929cd1a561e846e97e20d86d7e5a178c0904f8e323c73";
+    const COMMUNITY_VECTOR: &str = "f1fbcb558f143092b6e9441435414f6099bcd9969a8f99837e714244f710508b";
     const REWARD_VECTOR: &str = "46290c9c9f84b9a27f09fdc6cb4640553dd64cb42fac8e443d73737b733008fe";
 }
 

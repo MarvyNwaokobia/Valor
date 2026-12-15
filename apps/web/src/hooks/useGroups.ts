@@ -116,6 +116,8 @@ export function useMyGroup(wallet: string | undefined) {
     }, wallet, walletClient)
     const json = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error((json as { error?: string }).error ?? 'Could not join')
+    // The membership is now a record waiting for the player's own wallet to send.
+    window.dispatchEvent(new Event('valor:outbox'))
     await queryClient.invalidateQueries({ queryKey: key })
     await queryClient.invalidateQueries({ queryKey: ['group'] })
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -128,6 +130,8 @@ export function useMyGroup(wallet: string | undefined) {
       const json = await res.json().catch(() => ({}))
       throw new Error((json as { error?: string }).error ?? 'Could not leave')
     }
+    // The membership is now a record waiting for the player's own wallet to send.
+    window.dispatchEvent(new Event('valor:outbox'))
     await queryClient.invalidateQueries({ queryKey: key })
     await queryClient.invalidateQueries({ queryKey: ['group'] })
   // eslint-disable-next-line react-hooks/exhaustive-deps

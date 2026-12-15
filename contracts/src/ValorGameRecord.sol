@@ -57,11 +57,25 @@ contract ValorGameRecord is OwnableUpgradeable, UUPSUpgradeable {
         uint256 timestamp
     );
 
+    /// @notice A player joined, switched or left a Valor community. `slug` is the
+    ///         community's join-link name ("" = left); `fromGroup` / `toGroup` are
+    ///         keccak256(slug) (0 = none), so a community can be filtered by hash and
+    ///         read by name. `fromGroup` is what the chain itself held before.
+    event CommunityChanged(
+        address indexed player,
+        bytes32 indexed fromGroup,
+        bytes32 indexed toGroup,
+        string slug,
+        uint256 seq,
+        uint256 timestamp
+    );
+
     error OnlyBackend();
     error ZeroAddress();
     error RecordExpired();
     error InvalidRecordSignature();
     error AlreadyRecorded();
+    error StaleCommunityRecord();
 
     modifier onlyBackend() {
         if (msg.sender != backendSigner) revert OnlyBackend();
@@ -146,6 +160,14 @@ contract ValorGameRecord is OwnableUpgradeable, UUPSUpgradeable {
     /// keccak256(abi.encode(typehash, id)) => recorded
     mapping(bytes32 => bool) public recordUsed;
 
+    /// The community each player belongs to: keccak256 of its slug, or 0 for none.
+    /// Appended after `recordUsed`, so the existing layout is untouched.
+    mapping(address => bytes32) public communityOf;
+    /// The sequence number of the last community record applied for a player. Records
+    /// carry the player's whole new state (not a delta) and a rising number, so a late
+    /// older record can never undo a newer one, and a missing one never blocks the rest.
+    mapping(address => uint256) public communitySeq;
+
     bytes32 private constant _DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
     bytes32 public constant CHARACTER_TYPEHASH =
@@ -158,6 +180,8 @@ contract ValorGameRecord is OwnableUpgradeable, UUPSUpgradeable {
         keccak256("Verification(bytes32 id,address wallet,uint256 deadline)");
     bytes32 public constant ATTEMPT_TYPEHASH =
         keccak256("Attempt(bytes32 attemptId,address player,string mode,uint256 deadline)");
+    bytes32 public constant COMMUNITY_TYPEHASH =
+        keccak256("CommunityChange(bytes32 id,address player,string slug,uint256 seq,uint256 deadline)");
 
     function domainSeparator() public view returns (bytes32) {
         return keccak256(abi.encode(
@@ -235,5 +259,29 @@ contract ValorGameRecord is OwnableUpgradeable, UUPSUpgradeable {
             ATTEMPT_TYPEHASH, attemptId, player, keccak256(bytes(mode)), deadline
         )), deadline, sig);
         emit AttemptStarted(attemptId, player, mode, block.timestamp);
+    }
+
+    /// @notice Join, switch or leave a community. The player's own wallet sends it (the
+    ///         backend only signs a change it accepted); nobody else's record can move them.
+    ///         Reverts if a newer record for this player already landed.
+    /// @param slug  The community's slug, or "" to leave.
+    /// @param seq   Rising per-player sequence number from the backend.
+    function recordCommunityChangeSigned(
+        bytes32 id,
+        address player,
+        string calldata slug,
+        uint256 seq,
+        uint256 deadline,
+        bytes calldata sig
+    ) external {
+        _useRecord(COMMUNITY_TYPEHASH, id, keccak256(abi.encode(
+            COMMUNITY_TYPEHASH, id, player, keccak256(bytes(slug)), seq, deadline
+        )), deadline, sig);
+        if (seq <= communitySeq[player]) revert StaleCommunityRecord();
+        communitySeq[player] = seq;
+        bytes32 from = communityOf[player];
+        bytes32 to = bytes(slug).length == 0 ? bytes32(0) : keccak256(bytes(slug));
+        communityOf[player] = to;
+        emit CommunityChanged(player, from, to, slug, seq, block.timestamp);
     }
 }

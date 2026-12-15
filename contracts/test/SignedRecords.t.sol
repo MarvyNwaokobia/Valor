@@ -133,6 +133,134 @@ contract SignedRecordsTest is Test {
         record.recordVerificationSigned(id, player, deadline, sig);
     }
 
+    // ── Communities ──
+
+    function _communitySig(uint256 key, bytes32 id, address who, string memory slug, uint256 seq, uint256 dl)
+        internal view returns (bytes memory)
+    {
+        return _sign(key, record.domainSeparator(), keccak256(abi.encode(
+            record.COMMUNITY_TYPEHASH(), id, who, keccak256(bytes(slug)), seq, dl
+        )));
+    }
+
+    function _community(address sender, bytes32 id, string memory slug, uint256 seq) internal {
+        bytes memory sig = _communitySig(backendKey, id, player, slug, seq, deadline);
+        vm.prank(sender);
+        record.recordCommunityChangeSigned(id, player, slug, seq, deadline, sig);
+    }
+
+    function test_Community_JoinSwitchLeave() public {
+        bytes32 lautech = keccak256("lautech");
+        bytes32 unilag = keccak256("unilag");
+
+        vm.expectEmit(true, true, true, true, address(record));
+        emit ValorGameRecord.CommunityChanged(player, bytes32(0), lautech, "lautech", 1, block.timestamp);
+        _community(player, bytes32(uint256(100)), "lautech", 1);
+        assertEq(record.communityOf(player), lautech);
+
+        // The "from" in the event is what the chain held, not something the record claims.
+        vm.expectEmit(true, true, true, true, address(record));
+        emit ValorGameRecord.CommunityChanged(player, lautech, unilag, "unilag", 2, block.timestamp);
+        _community(player, bytes32(uint256(101)), "unilag", 2);
+        assertEq(record.communityOf(player), unilag);
+
+        vm.expectEmit(true, true, true, true, address(record));
+        emit ValorGameRecord.CommunityChanged(player, unilag, bytes32(0), "", 3, block.timestamp);
+        _community(player, bytes32(uint256(102)), "", 3);
+        assertEq(record.communityOf(player), bytes32(0));
+        assertEq(record.communitySeq(player), 3);
+    }
+
+    function test_Community_RejoinSameGroupNeedsNewId() public {
+        _community(player, bytes32(uint256(110)), "lautech", 1);
+        _community(player, bytes32(uint256(111)), "", 2);
+        _community(player, bytes32(uint256(112)), "lautech", 3); // leave and rejoin: fine
+        assertEq(record.communityOf(player), keccak256("lautech"));
+        bytes memory sig = _communitySig(backendKey, bytes32(uint256(112)), player, "lautech", 3, deadline);
+        vm.prank(player);
+        vm.expectRevert(ValorGameRecord.AlreadyRecorded.selector);
+        record.recordCommunityChangeSigned(bytes32(uint256(112)), player, "lautech", 3, deadline, sig);
+    }
+
+    function test_Community_OlderRecordCannotUndoNewer() public {
+        bytes32 id1 = bytes32(uint256(120));
+        bytes32 id2 = bytes32(uint256(121));
+        bytes memory early = _communitySig(backendKey, id1, player, "lautech", 1, deadline);
+        _community(player, id2, "unilag", 2); // the newer one lands first
+        vm.prank(player);
+        vm.expectRevert(ValorGameRecord.StaleCommunityRecord.selector);
+        record.recordCommunityChangeSigned(id1, player, "lautech", 1, deadline, early);
+        assertEq(record.communityOf(player), keccak256("unilag"));
+        // A stale revert rolls everything back, so the id is not burned.
+        assertFalse(record.isRecorded(record.COMMUNITY_TYPEHASH(), id1));
+    }
+
+    function test_Community_MissingEarlierRecordDoesNotBlock() public {
+        // Records 1 and 2 were never sent; 3 carries the whole state and lands alone.
+        _community(player, bytes32(uint256(130)), "lautech", 3);
+        assertEq(record.communityOf(player), keccak256("lautech"));
+    }
+
+    function test_Community_AnyoneCanSubmit_ButOnlyOnce() public {
+        bytes32 id = bytes32(uint256(140));
+        _community(stranger, id, "lautech", 1); // e.g. someone relaying it
+        assertEq(record.communityOf(player), keccak256("lautech"));
+        bytes memory sig = _communitySig(backendKey, id, player, "lautech", 1, deadline);
+        vm.prank(player);
+        vm.expectRevert(ValorGameRecord.AlreadyRecorded.selector);
+        record.recordCommunityChangeSigned(id, player, "lautech", 1, deadline, sig);
+    }
+
+    function test_Community_WrongSignerTamperedAndExpiredRejected() public {
+        bytes32 id = bytes32(uint256(150));
+        bytes memory bad = _communitySig(0xBAD, id, player, "lautech", 1, deadline);
+        vm.prank(player);
+        vm.expectRevert(ValorGameRecord.InvalidRecordSignature.selector);
+        record.recordCommunityChangeSigned(id, player, "lautech", 1, deadline, bad);
+
+        bytes memory good = _communitySig(backendKey, id, player, "lautech", 1, deadline);
+        vm.prank(player);
+        vm.expectRevert(ValorGameRecord.InvalidRecordSignature.selector);
+        record.recordCommunityChangeSigned(id, player, "unilag", 1, deadline, good); // slug changed
+
+        vm.prank(player);
+        vm.expectRevert(ValorGameRecord.InvalidRecordSignature.selector);
+        record.recordCommunityChangeSigned(id, stranger, "lautech", 1, deadline, good); // someone else's wallet
+
+        vm.warp(deadline + 1);
+        vm.prank(player);
+        vm.expectRevert(ValorGameRecord.RecordExpired.selector);
+        record.recordCommunityChangeSigned(id, player, "lautech", 1, deadline, good);
+    }
+
+    function test_Community_PlayersAreIndependent() public {
+        _community(player, bytes32(uint256(160)), "lautech", 5);
+        bytes memory sig = _sign(backendKey, record.domainSeparator(), keccak256(abi.encode(
+            record.COMMUNITY_TYPEHASH(), bytes32(uint256(161)), stranger, keccak256("unilag"), uint256(1), deadline
+        )));
+        vm.prank(stranger);
+        record.recordCommunityChangeSigned(bytes32(uint256(161)), stranger, "unilag", 1, deadline, sig);
+        assertEq(record.communityOf(stranger), keccak256("unilag"));
+        assertEq(record.communityOf(player), keccak256("lautech"));
+    }
+
+    /// Prints the digest the Rust signer (chain.rs `community_digest_matches_contract_vector`)
+    /// must reproduce: same typehash, same struct encoding, a fixed record address.
+    function test_Community_DigestVector() public view {
+        address rec = 0xd4ec6dB553E206cdf741448F94bD3B02D81c8571;
+        bytes32 domain = keccak256(abi.encode(
+            keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+            keccak256(bytes("ValorGameRecord")), keccak256(bytes("1")), uint256(42220), rec
+        ));
+        bytes32 sh = keccak256(abi.encode(
+            record.COMMUNITY_TYPEHASH(), keccak256("vector-community"), address(0xaa),
+            keccak256(bytes("lautech")), uint256(7), uint256(2_000_000_000)
+        ));
+        bytes32 digest = keccak256(abi.encodePacked("\x19\x01", domain, sh));
+        console.logBytes32(digest);
+        assertEq(record.COMMUNITY_TYPEHASH(), keccak256("CommunityChange(bytes32 id,address player,string slug,uint256 seq,uint256 deadline)"));
+    }
+
     function test_OldBackendFunctionsUnchanged() public {
         vm.prank(backend);
         record.recordBattle(bytes32(uint256(1)), player, address(0), 10, 0, true);

@@ -18,6 +18,11 @@ pub async fn pending(req: HttpRequest, state: web::Data<AppState>, path: web::Pa
     let wallet = normalize_wallet(&path.into_inner());
     if let Err(resp) = crate::auth::verify_player_token(&req, &wallet) { return resp; }
     let live = state.chain.as_ref().map(|c| c.signed_records_live()).unwrap_or(false);
+    // Existing members, and changes made before the contract upgrade, get their
+    // community record the first time their outbox is read afterwards.
+    if let (true, Some(chain)) = (live, state.chain.as_ref()) {
+        crate::services::community::issue_latest(&state.db, chain, &wallet).await;
+    }
     let items = if live { outbox::pending_for(&state.db, &wallet).await } else { vec![] };
     HttpResponse::Ok().json(json!({ "live": live, "items": items }))
 }
