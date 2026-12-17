@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { useResolvedAuth } from '@/hooks/useResolvedAuth'
 import { useMyGroup } from '@/hooks/useGroups'
 import PendingGroupBanner from '@/components/groups/PendingGroupBanner'
-import CommunityPicker from '@/components/groups/CommunityPicker'
 import GroupBadge from '@/components/groups/GroupBadge'
 import { shareCard } from '@/lib/shareCard'
 import { motion } from 'framer-motion'
@@ -26,7 +25,7 @@ import TelegramRow from '@/components/telegram/TelegramRow'
 import type { Item } from '@/types'
 import LoadingScreen from '@/components/ui/LoadingScreen'
 import Link from 'next/link'
-import { Wallet, HelpCircle, Users } from 'lucide-react'
+import { Wallet, HelpCircle, Users, Globe } from 'lucide-react'
 import { useFriends } from '@/hooks/useFriends'
 import Redirect from '@/components/ui/Redirect'
 
@@ -199,7 +198,23 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        <CommunityPicker />
+        {/* Community: browse every group and join/leave one — the full list lives
+            on its own page now, so Profile just links to it instead of stamping
+            every group here. The group you're already in still shows compactly
+            above, next to your character. */}
+        <Link
+          href="/groups"
+          className="flex items-center justify-between px-4 py-3 rounded-xl border transition-colors hover:border-emerald-500/40"
+          style={{ background: 'rgba(16,185,129,0.07)', borderColor: 'rgba(16,185,129,0.3)' }}
+        >
+          <div className="flex items-center gap-2">
+            <Globe size={16} className="text-emerald-400" />
+            <span className="font-bold text-white text-sm">Community</span>
+          </div>
+          <span className="text-[9px] uppercase tracking-widest font-bold" style={{ color: 'rgba(16,185,129,0.75)' }}>
+            {myGroup.group ? myGroup.group.name : 'Browse · Join'}
+          </span>
+        </Link>
 
         {/* Stat grid */}
         <div className="grid grid-cols-3 gap-2">
