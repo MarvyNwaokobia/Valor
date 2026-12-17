@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Crosshair, Coins, Loader2, X, AlertTriangle, Zap } from 'lucide-react'
@@ -778,6 +779,11 @@ function FaceOffHud({ phase, pause, countdown, opponentName, localHp, opponentHp
             )}
             {phase === 'waiting' && stopWaitError && (
               <p className="text-amber-400 text-xs max-w-xs">{stopWaitError}</p>
+            )}
+            {phase === 'waiting' && (
+              <Link href="/help" target="_blank" className="mt-2 text-xs text-slate-500 hover:text-white transition-colors underline">
+                How to play while you wait →
+              </Link>
             )}
           </div>
         </div>

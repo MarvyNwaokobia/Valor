@@ -1,10 +1,11 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, ChevronDown, HelpCircle, Send, BookOpen } from 'lucide-react'
+import { Search, ChevronDown, HelpCircle, Send, BookOpen, Gamepad2, Smartphone, Monitor } from 'lucide-react'
 
 import { TELEGRAM_URL as TELEGRAM } from '@/lib/constants'
+import { DESKTOP_CONTROLS, TOUCH_CONTROLS, HOW_TO_PLAY_SUMMARY } from '@/lib/controls'
 
 interface QA { q: string; a: string }
 interface Category { title: string; items: QA[] }
@@ -110,6 +111,60 @@ function Accordion({ q, a }: QA) {
   )
 }
 
+function HowToPlay() {
+  const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop')
+  // Default to whichever legend matches how this visitor actually plays, without
+  // dragging in ValorScene's own touch-detector and its whole engine bundle.
+  useEffect(() => {
+    if (window.matchMedia?.('(pointer: coarse)').matches) setDevice('mobile')
+  }, [])
+  const rows = device === 'desktop' ? DESKTOP_CONTROLS : TOUCH_CONTROLS
+
+  return (
+    <section className="flex flex-col gap-2.5">
+      <h2 className="text-[11px] uppercase tracking-[0.28em] font-bold text-slate-500 px-1">How to play</h2>
+      <div className="rounded-xl border overflow-hidden p-4 flex flex-col gap-4"
+        style={{ background: 'rgba(8,8,14,0.6)', borderColor: 'rgba(42,42,58,0.8)' }}>
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
+            style={{ background: 'rgba(55,208,224,0.1)', border: '1px solid rgba(55,208,224,0.25)' }}>
+            <Gamepad2 size={18} className="text-cyan-400" strokeWidth={1.8} />
+          </div>
+          <p className="text-sm text-slate-400 leading-relaxed">{HOW_TO_PLAY_SUMMARY}</p>
+        </div>
+
+        <div className="flex gap-2">
+          {([
+            { id: 'desktop', label: 'Desktop', Icon: Monitor },
+            { id: 'mobile', label: 'Mobile', Icon: Smartphone },
+          ] as const).map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              onClick={() => setDevice(id)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"
+              style={device === id
+                ? { background: 'rgba(55,208,224,0.14)', color: '#37d0e0', border: '1px solid rgba(55,208,224,0.4)' }
+                : { background: 'transparent', color: '#64748b', border: '1px solid rgba(42,42,58,0.8)' }}
+            >
+              <Icon size={13} /> {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          {rows.map(([action, keys]) => (
+            <div key={action} className="flex items-baseline justify-between gap-3 py-1 border-b"
+              style={{ borderColor: 'rgba(42,42,58,0.5)' }}>
+              <span className="text-sm text-slate-400">{action}</span>
+              <span className="text-sm font-bold text-cyan-400 text-right">{keys}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export default function HelpCenter() {
   const [query, setQuery] = useState('')
   const [showWalkthrough, setShowWalkthrough] = useState(false)
@@ -149,6 +204,9 @@ export default function HelpCenter() {
           style={{ borderColor: 'rgba(42,42,58,0.8)' }}
         />
       </div>
+
+      {/* How to play: controls, not a FAQ item, so it sits outside search filtering */}
+      {!q && <HowToPlay />}
 
       {/* FAQ */}
       {!noResults && filtered.map(cat => (
