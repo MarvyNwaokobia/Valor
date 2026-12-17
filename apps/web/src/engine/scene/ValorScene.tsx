@@ -18,6 +18,7 @@ import {
   xpForKill, rankForXp, xpIntoRank, xpBarSize, rankUpsBetween, gReward, careerXpFor, XP_REWARD, rayAABB, aabbOfCover, slideMove, type FpsInput, type Vec3, type CoverBox, type Rank, type Attachment, type KitCarry,
 } from '../fps';
 import { RANK_COLORS } from '../../lib/constants';
+import { DESKTOP_CONTROLS, TOUCH_CONTROLS } from '../../lib/controls';
 import { linesFor, SPEAKER_META, type PresenceLine, type PresenceTrigger } from '../story/presence';
 import { GUN_FEEL } from '../combat/GunFeel';
 import { STARTER_GUN_ID, gunHandling, GUN_CATALOG, type GunId } from '../combat/GunStats';
@@ -366,6 +367,21 @@ const QUALITY_OPTIONS = [
   { id: 'low', label: 'LOW' },
 ] as const;
 
+/** Shared by the pause menu's HOW TO PLAY and the Help Center's Controls guide. */
+export function ControlLegend({ isTouch }: { isTouch: boolean }) {
+  const rows = isTouch ? TOUCH_CONTROLS : DESKTOP_CONTROLS;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
+      {rows.map(([action, keys]) => (
+        <div key={action} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, width: '100%' }}>
+          <span style={{ fontSize: 11, color: '#9fb4c8' }}>{action}</span>
+          <span style={{ fontSize: 11, color: '#37d0e0', fontWeight: 700, textAlign: 'right' }}>{keys}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Pause-menu SETTINGS page: graphics, aim speeds and (on touch) the button layout.
  * Every value applies live, so RESUME is the test.
@@ -390,9 +406,20 @@ function SettingsPanel({ isTouch, quality, pickQuality, aim, updateAim, sound, u
   const head: React.CSSProperties = { fontSize: 11, letterSpacing: 4, color: '#37d0e0', marginTop: 16, marginBottom: 8, alignSelf: 'flex-start' };
   const isDefault = aim.look === AIM_DEFAULTS.look && aim.ads === AIM_DEFAULTS.ads && aim.firing === AIM_DEFAULTS.firing
     && aim.invertY === AIM_DEFAULTS.invertY && aim.smoothing === AIM_DEFAULTS.smoothing;
+  const [showHowToPlay, setShowHowToPlay] = useState(false);
   return (
     <div style={{ width: 'min(92vw, 460px)', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
       <div style={{ fontSize: 12, letterSpacing: 8, color: '#37d0e0' }}>SETTINGS</div>
+
+      <div style={head}>HOW TO PLAY</div>
+      <button onClick={() => setShowHowToPlay((s) => !s)} style={{ ...btnC4('#eab308'), alignSelf: 'flex-start', padding: '8px 16px', fontSize: 12, letterSpacing: 2 }}>
+        {showHowToPlay ? 'HIDE CONTROLS' : (isTouch ? 'SHOW TOUCH CONTROLS' : 'SHOW KEY BINDINGS')}
+      </button>
+      {showHowToPlay && (
+        <div style={{ width: '100%', marginTop: 10, padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,.1)', background: 'rgba(8,12,16,.5)' }}>
+          <ControlLegend isTouch={isTouch} />
+        </div>
+      )}
 
       <div style={head}>EQUIPMENT</div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignSelf: 'flex-start' }}>

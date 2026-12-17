@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { Rajdhani } from 'next/font/google';
@@ -158,9 +159,14 @@ export default function EndlessPage() {
       </AnimatePresence>
 
       <div className="w-full max-w-2xl">
-        <button onClick={() => router.push('/battle')} className="text-slate-400 hover:text-white text-sm mb-6">
-          ← Fight
-        </button>
+        <div className="flex items-center justify-between mb-6">
+          <button onClick={() => router.push('/battle')} className="text-slate-400 hover:text-white text-sm">
+            ← Fight
+          </button>
+          <Link href="/help" className="text-slate-400 hover:text-white text-sm">
+            How to play →
+          </Link>
+        </div>
 
         <p className="text-[10px] uppercase tracking-[0.3em] font-bold text-amber-500 mb-1">Campaign Endless</p>
         <h1 className="font-display font-black text-white text-3xl tracking-wide mb-1">No Exit</h1>
