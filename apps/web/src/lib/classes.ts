@@ -36,8 +36,8 @@ export const CHARACTER_GLB: Record<CharacterClass, string> = {
 
 /** Portrait images, rendered from the GLBs by scripts/bake_class_portraits.py.
  *  One render per class: the male/female split is kept only because
- *  CharacterPortrait and TutorialArena index into it, and there is no
- *  gender-swapped variant of these operators. */
+ *  CharacterPortrait indexes into it, and there is no gender-swapped variant
+ *  of these operators. */
 export const CHARACTER_IMAGES: Record<CharacterClass, { male: string; female: string }> = {
   Berserker: {
     male:   '/characters/classes/berserker.webp',

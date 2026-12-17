@@ -45,3 +45,11 @@ export const TOUCH_CONTROLS: readonly [string, string][] = [
 export const HOW_TO_PLAY_SUMMARY =
   'Breach the room, drop every enemy inside it, then push to the next doorway. ' +
   'Reload before you round a corner empty, and grab plates/grenades off the floor when you see them.';
+
+/** Look up a single binding by action name, from whichever legend matches the
+ *  device — so a one-off instruction (e.g. the onboarding walkthrough) can quote
+ *  the real binding without copying it and drifting out of sync. */
+export function controlFor(action: string, isTouch: boolean): string {
+  const rows = isTouch ? TOUCH_CONTROLS : DESKTOP_CONTROLS;
+  return rows.find(([a]) => a === action)?.[1] ?? '';
+}

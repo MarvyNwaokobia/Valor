@@ -12,7 +12,7 @@ import LoadingScreen from '@/components/ui/LoadingScreen'
 
 import IdentityVerification from '@/components/onboarding/IdentityVerification'
 import CharacterSelectScreen from '@/components/onboarding/CharacterSelectScreen'
-import TutorialArena from '@/components/onboarding/TutorialArena'
+import FpsWalkthrough from '@/components/onboarding/FpsWalkthrough'
 import RegisterOnChain from '@/components/onboarding/RegisterOnChain'
 import { CLASS_DEFINITIONS, CHARACTER_GLB, statVarianceFromWallet } from '@/lib/classes'
 import type { CharacterClass } from '@/lib/classes'
@@ -47,7 +47,7 @@ export default function OnboardingPage() {
   const playerSynced = usePlayerStore(s => s.playerSynced)
 
   const [step,           setStep]           = useState<Step>('verify')
-  const [createdPlayer,  setCreatedPlayer]  = useState<null | Parameters<typeof TutorialArena>[0]['player']>(null)
+  const [createdPlayer,  setCreatedPlayer]  = useState<null | Parameters<typeof FpsWalkthrough>[0]['player']>(null)
   const [selectedClass, setSelectedClass] = useState<CharacterClass>('Berserker')
   const [nameInput,     setNameInput]     = useState('')
   const [username,      setUsername]      = useState('')
@@ -468,7 +468,7 @@ export default function OnboardingPage() {
   // ── Step: TUTORIAL ───────────────────────────────────────────────────────────
   if (step === 'tutorial' && createdPlayer) {
     return (
-      <TutorialArena
+      <FpsWalkthrough
         player={createdPlayer}
         onComplete={() => router.replace(afterSignupPath())}
       />
