@@ -433,6 +433,21 @@ export const GAUNTLET_MISSION: Mission = {
   start: [0, 0], walls: SURV_WALLS, cover: SURV_COVER, enemies: GAUNTLET_ENEMIES, objectives: [],
 };
 
+// ── TRAINING · a firing range for the onboarding walkthrough ────────────────
+// Static dummies, no waves, no objectives (so nothing ever calls setRoomActive —
+// they stay dormant/shootable-only unless the player walks within melee range of
+// one, same as any other authored room). Never reached outside onboarding.
+const TUTORIAL_ENEMIES: EnemySpec[] = [
+  { pos: [0, -9] }, { pos: [-3.5, -10] }, { pos: [3.5, -10] },
+];
+
+export const TUTORIAL_MISSION: Mission = {
+  id: 'tutorial-range', zone: 'SURVIVAL', op: 'TRAINING', name: 'FIRING RANGE',
+  brief: 'the dummies never shoot back · learn the controls at your own pace',
+  gun: AR, secondary: SMG,
+  start: [0, 0], walls: SURV_WALLS, cover: SURV_COVER, enemies: TUTORIAL_ENEMIES, objectives: [],
+};
+
 // ── ENDLESS · the generated room chain ───────────────────────────────────────
 // Geometry, enemies and the player's start are all produced at runtime by
 // fps/endless.ts, so this mission carries none of them: the scene seeds the chain

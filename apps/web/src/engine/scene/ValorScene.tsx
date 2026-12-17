@@ -15,7 +15,7 @@ import { useImpactTextures } from '../vfx/useImpactTextures';
 import { DroppedWeapon } from '../vfx/DroppedWeapon';
 import {
   FpsSim, FPS_TUNING,
-  xpForKill, rankForXp, xpIntoRank, xpBarSize, rankUpsBetween, gReward, careerXpFor, XP_REWARD, rayAABB, aabbOfCover, slideMove, type FpsInput, type Vec3, type CoverBox, type Rank, type Attachment, type KitCarry,
+  xpForKill, rankForXp, xpIntoRank, xpBarSize, rankUpsBetween, gReward, careerXpFor, XP_REWARD, rayAABB, aabbOfCover, slideMove, type FpsInput, type Vec3, type CoverBox, type Rank, type Attachment, type KitCarry, type FpsEvent,
 } from '../fps';
 import { RANK_COLORS } from '../../lib/constants';
 import { DESKTOP_CONTROLS, TOUCH_CONTROLS } from '../../lib/controls';
@@ -31,7 +31,7 @@ import { OperatorRig, type OperatorApi } from './OperatorRig';
 import { useShaderWarmup } from './shaderWarmup';
 import { RunStatsCard } from './RunStatsCard';
 import { beaten, loadBests, saveBests, type RunCard } from '../fps/runCard';
-import { CAMPAIGN, CAMPAIGN_KEY, PROGRESS_KEY, ZONE_THEMES, themeForMission, SURVIVAL_MISSION, GAUNTLET_MISSION, ENDLESS_MISSION, SEASONAL_MISSION, survivalWaveCount, survivalWaveHp, gauntletWaveCount, gauntletWaveHp, type Mission } from '../fps/campaign';
+import { CAMPAIGN, CAMPAIGN_KEY, PROGRESS_KEY, ZONE_THEMES, themeForMission, SURVIVAL_MISSION, GAUNTLET_MISSION, ENDLESS_MISSION, SEASONAL_MISSION, TUTORIAL_MISSION, survivalWaveCount, survivalWaveHp, gauntletWaveCount, gauntletWaveHp, type Mission } from '../fps/campaign';
 import {
   buildChain, generateRoom, entryCap, spawnPointFor, zForWaveStart, firstRoomOfWave, roomsForWave, ROOM_W,
   type GeneratedRoom,
@@ -876,7 +876,7 @@ function PerfHud({ hud }: { hud: React.MutableRefObject<Hud> }) {
   return null;
 }
 
-function FpsWorld({ hud, controls, audio, lowSpec, lightFx, minimal, mission, onComplete, carryIn, onDeath, pausedRef, gateRef, accountRank, accountXp, equippedGun, equippedSidearm, onLoadout, equippedAmmo, equippedMods, fieldKit, endlessOpts, coop, supplies, onSupplyUsed }: {
+function FpsWorld({ hud, controls, audio, lowSpec, lightFx, minimal, mission, onComplete, carryIn, onDeath, pausedRef, gateRef, accountRank, accountXp, equippedGun, equippedSidearm, onLoadout, equippedAmmo, equippedMods, fieldKit, endlessOpts, coop, supplies, onSupplyUsed, onSimEvent, onSimTick }: {
   hud: React.MutableRefObject<Hud>; controls: React.MutableRefObject<Controls>;
   // lowSpec = touch device (drives touch input/aim-assist). lightFx = drop the
   // expensive postprocessing. minimal = the aggressive tier for a struggling
@@ -917,6 +917,10 @@ function FpsWorld({ hud, controls, audio, lowSpec, lightFx, minimal, mission, on
   equippedSidearm?: GunId;
   /** Tells the HUD which weapons this fight carries, for the weapon dock. */
   onLoadout?: (ids: GunId[]) => void;
+  /** Forwards every sim event as it happens — see ValorScene's own doc comment. */
+  onSimEvent?: (ev: FpsEvent) => void;
+  /** Forwards a per-frame input/state snapshot — see ValorScene's own doc comment. */
+  onSimTick?: (t: { moving: boolean; crouched: boolean; adsFactor: number; enemiesAlive: number }) => void;
 }) {
   const { camera, gl, scene } = useThree();
   // First, so its restore runs before the frame loop below (see shaderWarmup).
@@ -2595,9 +2599,19 @@ function FpsWorld({ hud, controls, audio, lowSpec, lightFx, minimal, mission, on
 
     sim.step(dt, input);
 
+    // The onboarding walkthrough's only window into continuous input state (these
+    // have no discrete event of their own) — see ValorScene's doc comment.
+    if (onSimTick) {
+      onSimTick({
+        moving: input.moving, crouched: input.crouched, adsFactor: input.adsFactor,
+        enemiesAlive: sim.aliveCount(),
+      });
+    }
+
     // ── Consume events → VFX / HUD ──
     const now = sim.time;
     for (const ev of sim.drain()) {
+      onSimEvent?.(ev);
       if (ev.kind === 'fire') {
         // The gun IN YOUR HANDS — after a swap that's the pistol, not the primary.
         const af = GUN_FEEL[sim.gun.id] ?? feel;
@@ -4911,7 +4925,21 @@ function GauntletRunController({ walletAddress }: { walletAddress: string }) {
   return null;
 }
 
-export function ValorScene({ onOpStart, onOpCleared, onOpFailed, startMission, resumeLevel, walletAddress, accountRank, accountXp, equippedGun, equippedSidearm, equippedAmmo, equippedMods, fieldKit, onExit, endless, seasonal, coop, supplies, onSupplyUsed }: {
+export function ValorScene({ onOpStart, onOpCleared, onOpFailed, startMission, resumeLevel, walletAddress, accountRank, accountXp, equippedGun, equippedSidearm, equippedAmmo, equippedMods, fieldKit, onExit, endless, seasonal, coop, supplies, onSupplyUsed, tutorial, onSimEvent, onSimTick }: {
+  /** Boot straight into the tutorial firing range (TUTORIAL_MISSION) instead of
+   *  campaign/endless/survival — used only by the onboarding walkthrough, which
+   *  drives its own steps off `onSimEvent`/`onSimTick` rather than any mission
+   *  objective. Never set alongside `endless`. */
+  tutorial?: boolean;
+  /** Forwards every sim event (fire, reloadStart, grenadeThrow, ...) as it happens —
+   *  the onboarding walkthrough listens for these to advance its steps live. */
+  onSimEvent?: (ev: FpsEvent) => void;
+  /** Forwards a lightweight per-frame snapshot. `moving`/`crouched`/`adsFactor` are
+   *  continuous input states with no discrete event of their own, so a tutorial step
+   *  built on `onSimEvent` alone can't detect them. `enemiesAlive` lets a step like
+   *  "eliminate the target" complete whether the kill happens on it or already
+   *  happened earlier (e.g. a grenade from the previous step got there first). */
+  onSimTick?: (t: { moving: boolean; crouched: boolean; adsFactor: number; enemiesAlive: number }) => void;
   /** The pistol the player swaps to (an equipped bought pistol, else the service
    *  sidearm). Replaces the default sidearm swap; an op's authored secondary
    *  (an SMG, a rifle) still wins. */
@@ -5034,7 +5062,7 @@ export function ValorScene({ onOpStart, onOpCleared, onOpFailed, startMission, r
     menuOpenRef.current = v; setSelectOpen(v);
     if (v) { try { document.exitPointerLock?.(); } catch { /* ignore */ } }
   };
-  const [mode, setMode] = useState<'campaign' | 'survival' | 'gauntlet' | 'endless'>(endless ? 'endless' : 'campaign');
+  const [mode, setMode] = useState<'campaign' | 'survival' | 'gauntlet' | 'endless' | 'tutorial'>(endless ? 'endless' : tutorial ? 'tutorial' : 'campaign');
   const [debrief, setDebrief] = useState<null | 'next' | 'finale'>(null);
   const [lastReward, setLastReward] = useState<OpReward | null>(null); // real server reward for the debrief
   const missionStartWall = useRef(performance.now()); // for the op's clear time
@@ -5088,6 +5116,7 @@ export function ValorScene({ onOpStart, onOpCleared, onOpFailed, startMission, r
   const mission = mode === 'endless' ? (seasonal ? SEASONAL_MISSION : ENDLESS_MISSION)
     : mode === 'gauntlet' ? GAUNTLET_MISSION
     : mode === 'survival' ? SURVIVAL_MISSION
+    : mode === 'tutorial' ? TUTORIAL_MISSION
     : CAMPAIGN[Math.min(missionIndex, CAMPAIGN.length - 1)];
   // The Gauntlet is a prestige tier — earned by finishing the campaign.
   const gauntletUnlocked = progress >= CAMPAIGN.length;
@@ -5665,7 +5694,7 @@ export function ValorScene({ onOpStart, onOpCleared, onOpFailed, startMission, r
         <AdaptiveDpr />
         {perfOn && <PerfHud hud={hud} />}
         <Suspense fallback={null}>
-          <FpsWorld key={`${mode}-${missionIndex}-${runNonce}`} hud={hud} controls={controls} audio={audio} lowSpec={isTouch} lightFx={lightFx} minimal={minimal} mission={mission} onComplete={handleComplete} carryIn={kitCarryIn} onDeath={handleDeath} pausedRef={menuOpenRef} gateRef={gateRef} accountRank={accountRank} accountXp={accountXp} equippedGun={equippedGun} equippedSidearm={equippedSidearm} equippedAmmo={equippedAmmo} equippedMods={equippedMods} fieldKit={fieldKit} endlessOpts={mode === 'endless' ? endless : undefined} coop={mode === 'endless' ? coop : undefined} supplies={supplies} onSupplyUsed={onSupplyUsed} onLoadout={setDockGuns} />
+          <FpsWorld key={`${mode}-${missionIndex}-${runNonce}`} hud={hud} controls={controls} audio={audio} lowSpec={isTouch} lightFx={lightFx} minimal={minimal} mission={mission} onComplete={handleComplete} carryIn={kitCarryIn} onDeath={handleDeath} pausedRef={menuOpenRef} gateRef={gateRef} accountRank={accountRank} accountXp={accountXp} equippedGun={equippedGun} equippedSidearm={equippedSidearm} equippedAmmo={equippedAmmo} equippedMods={equippedMods} fieldKit={fieldKit} endlessOpts={mode === 'endless' ? endless : undefined} coop={mode === 'endless' ? coop : undefined} supplies={supplies} onSupplyUsed={onSupplyUsed} onLoadout={setDockGuns} onSimEvent={onSimEvent} onSimTick={onSimTick} />
         </Suspense>
       </Canvas>
 
@@ -5955,7 +5984,7 @@ export function ValorScene({ onOpStart, onOpCleared, onOpFailed, startMission, r
             <div className="vrs-ptitle" style={{ fontSize: 30, fontWeight: 800, letterSpacing: 3, margin: '10px 0 4px' }}>
               {mode === 'endless' ? mission.name : mode === 'gauntlet' ? 'THE GAUNTLET' : mode === 'survival' ? 'THE KILL-HOUSE' : mission.name}
             </div>
-            <div style={{ fontSize: 12, color: '#6f7d8c', letterSpacing: 1 }}>{mode === 'campaign' ? `OP ${missionIndex + 1} / ${CAMPAIGN.length}` : mode === 'endless' ? (seasonal ? 'SEASONAL' : 'ENDLESS') : mode === 'gauntlet' ? 'RANKED' : 'ENDLESS'}</div>
+            <div style={{ fontSize: 12, color: '#6f7d8c', letterSpacing: 1 }}>{mode === 'campaign' ? `OP ${missionIndex + 1} / ${CAMPAIGN.length}` : mode === 'endless' ? (seasonal ? 'SEASONAL' : 'ENDLESS') : mode === 'gauntlet' ? 'RANKED' : mode === 'tutorial' ? 'TRAINING' : 'ENDLESS'}</div>
             {/* What you've done so far this run — the buttons sit below it. */}
             {pauseCard && <div className="vrs-pgap" style={{ marginTop: 18, width: '100%', display: 'flex', justifyContent: 'center' }}><RunStatsCard card={pauseCard} /></div>}
             <div className="vrs-pgap" style={{ display: 'flex', gap: 12, marginTop: pauseCard ? 20 : 26, flexWrap: 'wrap', justifyContent: 'center' }}>
