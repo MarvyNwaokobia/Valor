@@ -75,6 +75,9 @@ export default function SeasonalPage() {
   // to be equipped last.
   const [pickingLoadout, setPickingLoadout] = useState(false);
   const [fieldKit, setFieldKit] = useState<('light' | 'laser' | 'nvg')[]>([]);
+  // Consumables chosen on the Loadout screen — null until that's happened at
+  // least once, which falls back to auto-carrying the full stock (see below).
+  const [consumables, setConsumables] = useState<{ plates: number; grenades: number } | null>(null);
   const [, setTick] = useState(0); // drives the once-a-second countdown re-render
 
   const equippedGun = useMemo(() => equippedGunId(inventory), [inventory]);
@@ -97,10 +100,11 @@ export default function SeasonalPage() {
     setPickingLoadout(true);
   }, [season]);
 
-  const enterWithLoadout = useCallback(async (kit: ('light' | 'laser' | 'nvg')[]) => {
+  const enterWithLoadout = useCallback(async (kit: ('light' | 'laser' | 'nvg')[], picked: { plates: number; grenades: number }) => {
     if (!season || season.seed == null) return;
     setPickingLoadout(false);
     setFieldKit(kit);
+    setConsumables(picked);
     const resume = await progress.start();
     if (progress.wasRefusedForVerification()) { setNeedsVerify(true); return; }
     setSeed(season.seed);
@@ -138,7 +142,7 @@ export default function SeasonalPage() {
           seasonal
           endless={{ seed, startWave, onWaveCleared, onDeath }}
           walletAddress={address}
-          supplies={fightSupplies.supplies}
+          supplies={consumables ?? fightSupplies.supplies}
           onSupplyUsed={fightSupplies.onSupplyUsed}
           accountRank={player.rank}
           accountXp={player.xp}

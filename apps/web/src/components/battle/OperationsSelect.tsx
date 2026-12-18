@@ -40,10 +40,13 @@ export default function OperationsSelect({ player, onBack }: Props) {
   // then Deploy boots the fight with that kit.
   const [loadoutOp, setLoadoutOp] = useState<number | null>(null)
 
-  const deploy = (i: number, kit: string[]) => {
+  const deploy = (i: number, kit: string[], consumables: { plates: number; grenades: number }) => {
     tryFullscreen()               // best-effort; must never block the navigation below
     const kitParam = kit.length ? `&kit=${kit.join(',')}` : ''
-    router.push(`/fight?op=${i}${kitParam}`)
+    // Chosen on the Loadout screen — absent only means "not asked" (no query param
+    // at all), so /fight can still tell that apart from an explicit zero.
+    const suppliesParam = `&plates=${consumables.plates}&grenades=${consumables.grenades}`
+    router.push(`/fight?op=${i}${kitParam}${suppliesParam}`)
   }
 
   // group by zone in campaign order
@@ -175,7 +178,7 @@ export default function OperationsSelect({ player, onBack }: Props) {
             opName={CAMPAIGN[loadoutOp].name}
             walletAddress={player.wallet_address}
             onClose={() => setLoadoutOp(null)}
-            onDeploy={(kit) => deploy(loadoutOp, kit)}
+            onDeploy={(kit, consumables) => deploy(loadoutOp, kit, consumables)}
           />
         )}
       </AnimatePresence>
