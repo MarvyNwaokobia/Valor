@@ -1,7 +1,9 @@
 'use client'
 
-import { festiveGreeting, festiveOptedOut, setFestiveOptOut, useFestive } from '@/lib/festive'
+import { festiveGreeting, setFestiveOptOut, useFestive, useFestiveSeason } from '@/lib/festive'
 import { GiftBox, SnowCap, Snowflake } from './FestiveArt'
+import { useRef } from 'react'
+import SnowOffConfirm, { useSnowOffConfirm } from './SnowOffConfirm'
 
 /**
  * Seasonal greeting strip for the Home screen. Words and pictures only: it
@@ -11,7 +13,25 @@ import { GiftBox, SnowCap, Snowflake } from './FestiveArt'
  */
 export default function FestiveBanner() {
   const festive = useFestive()
-  if (!festive) return null
+  const season = useFestiveSeason()
+  const confirm = useSnowOffConfirm()
+  const anchor = useRef<HTMLDivElement>(null)
+  if (!festive) {
+    // Opted out mid-season: phones have no navbar snowflake, so Home keeps a
+    // quiet one-tap way back. Desktop has the navbar toggle instead.
+    if (!season) return null
+    return (
+      <button
+        type="button"
+        onClick={() => setFestiveOptOut(false)}
+        className="sm:hidden flex items-center gap-1.5 self-start text-[10px] font-bold uppercase tracking-wider px-2.5 py-1.5 rounded"
+        style={{ color: '#94a3b8', border: '1px solid rgba(148,163,184,0.25)', background: 'transparent' }}
+      >
+        <Snowflake size={12} />
+        Turn winter theme on
+      </button>
+    )
+  }
   const { headline, sub } = festiveGreeting()
 
   return (
@@ -41,15 +61,19 @@ export default function FestiveBanner() {
         <GiftBox scheme="green" className="festive-bob" style={{ width: 38, height: 'auto' }} />
         <GiftBox scheme="red" className="festive-bob" style={{ width: 46, height: 'auto', animationDelay: '0.6s' }} />
       </div>
-      <button
-        type="button"
-        onClick={() => setFestiveOptOut(!festiveOptedOut())}
-        className="sm:hidden shrink-0 text-[9px] font-bold uppercase tracking-wider px-2 py-1 rounded"
-        style={{ color: '#94a3b8', border: '1px solid rgba(148,163,184,0.25)', background: 'transparent' }}
-        aria-label="Turn winter theme off"
-      >
-        Snow off
-      </button>
+      <div ref={anchor} className="sm:hidden relative shrink-0">
+        <button
+          type="button"
+          onClick={confirm.toggle}
+          className="text-[9px] font-bold uppercase tracking-wider px-2 py-1 rounded"
+          style={{ color: '#94a3b8', border: '1px solid rgba(148,163,184,0.25)', background: 'transparent' }}
+          aria-label="Turn winter theme off"
+          aria-expanded={confirm.open}
+        >
+          Snow off
+        </button>
+        {confirm.open && <SnowOffConfirm onClose={confirm.close} anchor={anchor} />}
+      </div>
     </div>
   )
 }
