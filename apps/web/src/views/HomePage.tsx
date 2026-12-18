@@ -16,6 +16,9 @@ import { CLASS_DEFINITIONS } from '@/lib/classes'
 import { xpForNextRank, nextRankReward } from '@/lib/constants'
 import { rankLabel } from '@/lib/ranks'
 import { formatGDollarNumber } from '@/utils/format'
+import { useFestive } from '@/lib/festive'
+import FestiveBanner from '@/components/festive/FestiveBanner'
+import { SnowCap } from '@/components/festive/FestiveArt'
 
 // Rendered from the shipped GLBs (scripts/bake_class_portraits.py). Was fantasy
 // key art - a Viking with axes for a player whose class never even appears in the
@@ -40,6 +43,7 @@ export default function HomePage() {
   const syncFailed   = usePlayerStore(s => s.syncFailed)
   const router       = useRouter()
   const { total: unreadMessages } = useUnreadCounts(address)
+  const festive      = useFestive()
 
   useEffect(() => {
     // Once sync confirms no player exists (and it's not a network failure),
@@ -94,6 +98,7 @@ export default function HomePage() {
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.6, ease: [0.16,1,0.3,1] }}
       >
+        {festive && <SnowCap style={{ zIndex: 5 }} />}
         {/* Class atmosphere behind portrait */}
         <div className="absolute inset-0" style={{
           background: `radial-gradient(ellipse 70% 80% at 50% 70%, ${def.accentColor}20 0%, transparent 70%)`,
@@ -181,6 +186,8 @@ export default function HomePage() {
       {/* ── RIGHT PANEL ────────────────────────────────────────────── */}
       <div className="flex-1 flex flex-col gap-4">
 
+        <FestiveBanner />
+
         {/* Welcome banner */}
         <motion.div
           className="relative overflow-hidden rounded-xl px-5 py-4"
@@ -226,6 +233,7 @@ export default function HomePage() {
                   borderColor: 'rgba(42,42,58,0.8)',
                 }}
               >
+                {festive && <SnowCap />}
                 {/* Hover fill */}
                 <div
                   className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300"

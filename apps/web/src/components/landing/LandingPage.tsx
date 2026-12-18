@@ -5,6 +5,10 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Crosshair, Coins, Layers, ChevronDown } from 'lucide-react'
 import { CLASS_DEFINITIONS } from '@/lib/classes'
 import SignInModal from '@/components/ui/SignInModal'
+import { useFestive, festiveGreeting } from '@/lib/festive'
+import Garland from '@/components/festive/Garland'
+import FestiveToggle from '@/components/festive/FestiveToggle'
+import { ChristmasTree, GiftBox, Icicles, SantaHat, SnowDrift, Snowflake } from '@/components/festive/FestiveArt'
 
 // ── Assets ────────────────────────────────────────────────────────────────────
 
@@ -139,6 +143,8 @@ export default function LandingPage() {
   const [showSignIn, setShowSignIn] = useState(false)
   const login = () => setShowSignIn(true)
   const embers    = useEmbers()
+  const festive   = useFestive()
+  const greeting  = festive ? festiveGreeting() : null
 
   return (
     <div
@@ -157,8 +163,10 @@ export default function LandingPage() {
         {/* Faction atmosphere */}
         <div className="absolute inset-0 pointer-events-none">
           <div style={{ position:'absolute', inset:0, background:'radial-gradient(ellipse 55% 70% at 8% 90%, rgba(180,28,0,0.5) 0%, transparent 65%)' }} />
-          <div style={{ position:'absolute', inset:0, background:'radial-gradient(ellipse 42% 50% at 50% 88%, rgba(30,70,200,0.3) 0%, transparent 65%)' }} />
-          <div style={{ position:'absolute', inset:0, background:'radial-gradient(ellipse 55% 70% at 92% 90%, rgba(90,12,190,0.48) 0%, transparent 65%)' }} />
+          <div style={{ position:'absolute', inset:0, background:`radial-gradient(ellipse 42% 50% at 50% 88%, ${festive ? 'rgba(96,165,250,0.34)' : 'rgba(30,70,200,0.3)'} 0%, transparent 65%)` }} />
+          <div style={{ position:'absolute', inset:0, background: festive
+            ? 'radial-gradient(ellipse 55% 70% at 92% 90%, rgba(22,163,74,0.5) 0%, transparent 65%)'
+            : 'radial-gradient(ellipse 55% 70% at 92% 90%, rgba(90,12,190,0.48) 0%, transparent 65%)' }} />
         </div>
 
         {/* One full-bleed key art, replacing four separate character cut-outs - Berserker
@@ -189,6 +197,11 @@ export default function LandingPage() {
           transition={{ duration:1.6, ease:[0.16,1,0.3,1] }}
         />
 
+        {/* Winter grade: cools the golden-hour frame toward ice without touching the art */}
+        {festive && (
+          <div className="absolute inset-0 pointer-events-none" style={{ background:'linear-gradient(180deg, rgba(100,165,255,0.34) 0%, rgba(100,165,255,0.2) 60%, rgba(140,190,255,0.12) 100%)', mixBlendMode:'color' }} />
+        )}
+
         {/* Gradient overlays */}
         <div className="absolute inset-x-0 top-0 pointer-events-none" style={{ height:'40%', background:'linear-gradient(180deg, rgba(4,3,12,0.97) 0%, rgba(4,3,12,0.65) 50%, transparent 100%)' }} />
         <div className="absolute inset-x-0 bottom-0 pointer-events-none" style={{ height:'38%', background:'linear-gradient(0deg, rgba(4,3,12,0.98) 0%, rgba(4,3,12,0.75) 55%, transparent 100%)' }} />
@@ -196,7 +209,7 @@ export default function LandingPage() {
         <div className="absolute inset-0 pointer-events-none" style={{ backgroundImage:'repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.025) 2px, rgba(0,0,0,0.025) 4px)' }} />
 
         {/* Weather */}
-        <div className="absolute inset-0 pointer-events-none" style={{ backgroundImage:'repeating-linear-gradient(168deg, transparent 0px, transparent 5px, rgba(160,200,255,0.04) 5px, rgba(160,200,255,0.04) 6px)', backgroundSize:'6px 80px', animation:'rain-fall 0.5s linear infinite' }} />
+        {!festive && <div className="absolute inset-0 pointer-events-none" style={{ backgroundImage:'repeating-linear-gradient(168deg, transparent 0px, transparent 5px, rgba(160,200,255,0.04) 5px, rgba(160,200,255,0.04) 6px)', backgroundSize:'6px 80px', animation:'rain-fall 0.5s linear infinite' }} />}
         {/* Lightning-flash overlay removed: the new hero photo has its own bright sunburst
             at roughly this same screen position, so the periodic flash stacked on top of it
             and read as a rendering glitch rather than weather. */}
@@ -209,6 +222,26 @@ export default function LandingPage() {
             transition={{ duration:e.duration, delay:e.delay, repeat:Infinity, ease:'easeOut' }}
           />
         ))}
+
+        {/* Winter set dressing: lights, icicles, snow banked along the ground, a tree and gifts */}
+        {festive && (
+          <>
+            <Garland style={{ top:0, zIndex:30 }} />
+            <Icicles className="absolute left-0 w-full pointer-events-none" style={{ top:16, height:'clamp(26px,5vh,48px)', zIndex:4, opacity:0.85 }} />
+            <FestiveToggle className="absolute z-30 flex items-center justify-center w-9 h-9" style={{ top:34, right:10 }} />
+            <div className="absolute inset-x-0 bottom-0 pointer-events-none" style={{ height:'clamp(120px,22vh,230px)', zIndex:5 }}>
+              <SnowDrift className="absolute inset-x-0 w-full" style={{ bottom:-6, height:'clamp(40px,5.5vh,64px)' }} />
+              <ChristmasTree className="absolute hidden sm:block" style={{ left:'clamp(10px,4vw,70px)', bottom:'clamp(10px,1.8vh,22px)', width:'clamp(80px,11vw,160px)', height:'auto' }} />
+              <div className="absolute hidden sm:flex items-end" style={{ right:'clamp(10px,4vw,70px)', bottom:'clamp(8px,1.6vh,20px)', gap:4 }}>
+                <GiftBox scheme="green" style={{ width:'clamp(46px,6vw,88px)', height:'auto' }} />
+                <div className="flex flex-col items-center" style={{ gap:0 }}>
+                  <GiftBox scheme="gold" style={{ width:'clamp(30px,4vw,58px)', height:'auto', marginBottom:-6 }} />
+                  <GiftBox scheme="red" style={{ width:'clamp(52px,7vw,100px)', height:'auto' }} />
+                </div>
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Hero content */}
         <div className="relative z-10 h-full flex flex-col items-center justify-between px-5"
@@ -226,12 +259,22 @@ export default function LandingPage() {
             <div className="font-display font-black leading-none flex select-none"
               style={{ fontSize:'clamp(5rem,19vw,12.5rem)', letterSpacing:'0.05em' }}>
               {'VALOR'.split('').map((ch, i) => (
-                <motion.span key={i}
+                <span key={i} className="relative inline-block">
+                <motion.span
                   style={{ display:'inline-block', background:'linear-gradient(175deg, #fffbe0 0%, #fde047 18%, #eab308 48%, #b45309 76%, #7c2d12 100%)', backgroundClip:'text', WebkitBackgroundClip:'text', color:'transparent', filter:'drop-shadow(0 0 28px rgba(234,179,8,0.45)) drop-shadow(0 2px 6px rgba(0,0,0,0.9))' }}
                   initial={{ opacity:0, y:-18, rotateX:-35 }} animate={{ opacity:1, y:0, rotateX:0 }}
                   transition={{ duration:0.5, delay:0.52+i*0.08, ease:[0.16,1,0.3,1] }}>
                   {ch}
                 </motion.span>
+                {festive && i === 4 && (
+                  <motion.div className="absolute pointer-events-none"
+                    style={{ top:'-0.235em', right:'-0.03em', width:'0.6em', rotate:13, zIndex:2, filter:'drop-shadow(0 3px 5px rgba(0,0,0,0.6))' }}
+                    initial={{ opacity:0, y:-24 }} animate={{ opacity:1, y:0 }}
+                    transition={{ duration:0.6, delay:1.15, ease:[0.16,1,0.3,1] }}>
+                    <SantaHat style={{ width:'100%', height:'auto', display:'block' }} />
+                  </motion.div>
+                )}
+                </span>
               ))}
             </div>
           </div>
@@ -243,6 +286,17 @@ export default function LandingPage() {
             style={{ maxWidth:'clamp(270px,82vw,380px)' }}
             initial={{ opacity:0, y:14 }} animate={{ opacity:1, y:0 }}
             transition={{ duration:0.6, delay:1.3 }}>
+
+            {greeting && (
+              <motion.div className="flex items-center gap-2 rounded-full"
+                style={{ padding:'5px 14px', background:'linear-gradient(90deg, rgba(220,38,38,0.22), rgba(22,163,74,0.22))', border:'1px solid rgba(186,230,253,0.28)', boxShadow:'0 0 18px rgba(147,197,253,0.14)' }}
+                initial={{ opacity:0, scale:0.9 }} animate={{ opacity:1, scale:1 }} transition={{ delay:1.4, duration:0.4 }}>
+                <Snowflake size={12} style={{ color:'#bae6fd' }} />
+                <span className="font-display font-black uppercase" style={{ fontSize:'clamp(8px,1.6vw,10px)', letterSpacing:'0.24em', color:'#e0f2fe' }}>
+                  {greeting.headline}
+                </span>
+              </motion.div>
+            )}
 
             <p className="font-display font-bold uppercase"
               style={{ fontSize:'clamp(8px,1.5vw,10px)', letterSpacing:'0.35em', color:'rgba(100,116,139,0.72)' }}>
@@ -290,7 +344,8 @@ export default function LandingPage() {
       {/* ═══════════════════════════════════════════════════════════
           § 2  FIGHT · EARN · OWN
       ═══════════════════════════════════════════════════════════ */}
-      <section style={{ padding:'5rem 1.25rem 4.5rem', borderTop:'1px solid rgba(255,255,255,0.04)' }}>
+      <section style={{ padding:'5rem 1.25rem 4.5rem', borderTop:'1px solid rgba(255,255,255,0.04)', position:'relative' }}>
+        {festive && <Icicles className="absolute left-0 top-0 w-full" style={{ height:28, opacity:0.5 }} />}
         <div style={{ maxWidth:960, margin:'0 auto' }}>
 
           <SectionHead
@@ -330,7 +385,8 @@ export default function LandingPage() {
       {/* ═══════════════════════════════════════════════════════════
           § 3  CHARACTER SHOWCASE
       ═══════════════════════════════════════════════════════════ */}
-      <section style={{ padding:'4.5rem 1.25rem', background:'rgba(255,255,255,0.008)', borderTop:'1px solid rgba(255,255,255,0.04)' }}>
+      <section style={{ padding:'4.5rem 1.25rem', background:'rgba(255,255,255,0.008)', borderTop:'1px solid rgba(255,255,255,0.04)', position:'relative' }}>
+        {festive && <Icicles className="absolute left-0 top-0 w-full" style={{ height:28, opacity:0.5 }} />}
         <div style={{ maxWidth:960, margin:'0 auto' }}>
 
           <SectionHead
@@ -442,7 +498,8 @@ export default function LandingPage() {
       {/* ═══════════════════════════════════════════════════════════
           § 4  HOW IT WORKS
       ═══════════════════════════════════════════════════════════ */}
-      <section style={{ padding:'4.5rem 1.25rem', borderTop:'1px solid rgba(255,255,255,0.04)' }}>
+      <section style={{ padding:'4.5rem 1.25rem', borderTop:'1px solid rgba(255,255,255,0.04)', position:'relative' }}>
+        {festive && <Icicles className="absolute left-0 top-0 w-full" style={{ height:28, opacity:0.5 }} />}
         <div style={{ maxWidth:820, margin:'0 auto' }}>
 
           <SectionHead
@@ -506,6 +563,20 @@ export default function LandingPage() {
 
         {/* Background bloom */}
         <div className="absolute inset-0 pointer-events-none" style={{ background:'radial-gradient(ellipse 70% 60% at 50% 50%, rgba(234,179,8,0.06), transparent 70%)' }} />
+
+        {festive && (
+          <>
+            <Icicles className="absolute left-0 top-0 w-full" style={{ height:28, opacity:0.5 }} />
+            <div className="absolute inset-0 pointer-events-none" style={{ background:'radial-gradient(ellipse 40% 55% at 0% 100%, rgba(22,163,74,0.16), transparent 70%), radial-gradient(ellipse 40% 55% at 100% 100%, rgba(220,38,38,0.14), transparent 70%)' }} />
+            <SnowDrift className="absolute inset-x-0 w-full" style={{ bottom:-6, height:64 }} />
+            <ChristmasTree className="absolute hidden md:block" style={{ left:'clamp(16px,8vw,130px)', bottom:14, width:'clamp(90px,10vw,140px)', height:'auto' }} />
+            <div className="absolute hidden md:flex items-end" style={{ right:'clamp(16px,8vw,130px)', bottom:12, gap:4 }}>
+              <GiftBox scheme="ice" style={{ width:64, height:'auto' }} />
+              <GiftBox scheme="red" style={{ width:84, height:'auto' }} />
+              <GiftBox scheme="gold" style={{ width:52, height:'auto' }} />
+            </div>
+          </>
+        )}
 
         <motion.div
           className="relative z-10 flex flex-col items-center text-center gap-4"
