@@ -66,6 +66,9 @@ export default function EndlessPage() {
   // The server refused a run because this wallet is not GoodDollar verified.
   const [needsVerify, setNeedsVerify] = useState(false);
   const [fieldKit, setFieldKit] = useState<('light' | 'laser' | 'nvg')[]>([]);
+  // Consumables chosen on the Loadout screen — null until that's happened at
+  // least once, which falls back to auto-carrying the full stock (see below).
+  const [consumables, setConsumables] = useState<{ plates: number; grenades: number } | null>(null);
 
   const equippedGun = useMemo(() => equippedGunId(inventory), [inventory]);
   const equippedSidearm = useMemo(() => equippedSidearmId(inventory), [inventory]);
@@ -84,9 +87,10 @@ export default function EndlessPage() {
 
   const begin = useCallback(() => setPickingLoadout(true), []);
 
-  const enterWithLoadout = useCallback(async (kit: ('light' | 'laser' | 'nvg')[]) => {
+  const enterWithLoadout = useCallback(async (kit: ('light' | 'laser' | 'nvg')[], picked: { plates: number; grenades: number }) => {
     setPickingLoadout(false);
     setFieldKit(kit);
+    setConsumables(picked);
     const resume = await progress.start();
     if (progress.wasRefusedForVerification()) { setNeedsVerify(true); return; }
     setStartWave(resume);
@@ -128,7 +132,7 @@ export default function EndlessPage() {
         <ValorScene
           endless={{ seed, startWave, onWaveCleared, onDeath }}
           walletAddress={address}
-          supplies={fightSupplies.supplies}
+          supplies={consumables ?? fightSupplies.supplies}
           onSupplyUsed={fightSupplies.onSupplyUsed}
           accountRank={player.rank}
           accountXp={player.xp}

@@ -4,12 +4,14 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
-import { X, Check, AlertTriangle, HelpCircle } from 'lucide-react'
+import { X, Check, AlertTriangle, HelpCircle, Shield, Bomb, Minus, Plus } from 'lucide-react'
 import type { Item } from '@/types'
 import { CAMPAIGN } from '@/engine/fps/campaign'
 import { usePlayerStore } from '@/stores/usePlayerStore'
 import { useActiveWalletClient } from '@/hooks/useActiveWalletClient'
 import { authedFetch } from '@/lib/playerAuth'
+import { useSupplies } from '@/hooks/useSupplies'
+import { FPS_TUNING } from '@/engine/fps/FpsSim'
 import { gunIdFromItemId } from '@/components/marketplace/GunIcons'
 import {
   GUN_ITEM_ID, AMMO_ITEM_ID, ATTACHMENT_ITEM_ID,
@@ -50,10 +52,10 @@ interface Props {
   cta?: string
   walletAddress?: string
   onClose: () => void
-  onDeploy: (kit: KitId[]) => void
+  onDeploy: (kit: KitId[], consumables: { plates: number; grenades: number }) => void
   /** Face-Off: combat stats are fixed for staked-money fairness (see
-   *  arena_server.rs's module doc), so ammo/attachments/field-kit have
-   *  nothing to affect there. Hides those sections — only the weapon
+   *  arena_server.rs's module doc), so ammo/attachments/field-kit/consumables
+   *  have nothing to affect there. Hides those sections — only the weapon
    *  (cosmetic there, but still equipped for real everywhere else) stays. */
   weaponOnly?: boolean
 }
@@ -81,6 +83,34 @@ function Row({ selected, onClick, title, sub, accent }: {
         {sub && <p className="text-[11px] text-slate-500 truncate">{sub}</p>}
       </div>
     </button>
+  )
+}
+
+function Stepper({ Icon, title, sub, value, max, accent, onChange }: {
+  Icon: typeof Shield; title: string; sub: string; value: number; max: number; accent: string; onChange: (n: number) => void
+}) {
+  return (
+    <div className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border"
+      style={{ background: 'rgba(8,10,16,0.7)', borderColor: 'rgba(42,42,58,0.7)' }}>
+      <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: `${accent}18`, color: accent }}>
+        <Icon size={16} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-bold text-white leading-tight">{title}</p>
+        <p className="text-[11px] text-slate-500 truncate">{sub}</p>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <button type="button" onClick={() => onChange(Math.max(0, value - 1))} disabled={value <= 0}
+          className="w-7 h-7 rounded-md flex items-center justify-center text-white disabled:opacity-30" style={{ background: 'rgba(255,255,255,0.06)' }}>
+          <Minus size={13} />
+        </button>
+        <span className="w-5 text-center font-black tabular-nums" style={{ color: accent }}>{value}</span>
+        <button type="button" onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max}
+          className="w-7 h-7 rounded-md flex items-center justify-center text-white disabled:opacity-30" style={{ background: 'rgba(255,255,255,0.06)' }}>
+          <Plus size={13} />
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -119,6 +149,20 @@ export default function LoadoutModal({ opIndex, opName, label, cta, walletAddres
   const [kit, setKit] = useState<Set<KitId>>(new Set())
   const [deploying, setDeploying] = useState(false)
 
+  // Consumables: bought stock (Marketplace → Supplies), picked here rather than
+  // auto-carried, same as every other loadout choice. A run can only ever use up
+  // to FPS_TUNING.ARMOR.CARRY / GRENADE_CARRY of each regardless of stock — the
+  // picker reflects that cap directly instead of silently discarding the rest.
+  const { data: supplyData } = useSupplies(walletAddress)
+  const maxPlates = Math.min(supplyData?.plates ?? 0, FPS_TUNING.ARMOR.CARRY)
+  const maxGrenades = Math.min(supplyData?.grenades ?? 0, FPS_TUNING.GRENADE_CARRY)
+  // null = "not touched yet": defaults to bringing the max, same as the old
+  // auto-carry behavior, until the player explicitly picks a different count.
+  const [platesTake, setPlatesTake] = useState<number | null>(null)
+  const [grenadesTake, setGrenadesTake] = useState<number | null>(null)
+  const plates = Math.min(platesTake ?? maxPlates, maxPlates)
+  const grenades = Math.min(grenadesTake ?? maxGrenades, maxGrenades)
+
   function patch(itemId: string, equipped: boolean) {
     if (!walletAddress) return Promise.resolve()
     return authedFetch(`/players/${walletAddress}/inventory/${itemId}`, {
@@ -156,7 +200,10 @@ export default function LoadoutModal({ opIndex, opName, label, cta, walletAddres
     await reconcile(pistolItemIds, wantPistol)
     await reconcile(ammoItemIds, wantAmmo)
     await reconcile(attachItemIds, wantAttach)
-    onDeploy([...kit])
+    // Face-Off's staked fairness rule applies to consumables too: ranked never
+    // carries them in, regardless of what's picked above (moot anyway — the
+    // section is hidden under weaponOnly — but this keeps the lock explicit).
+    onDeploy([...kit], weaponOnly ? { plates: 0, grenades: 0 } : { plates, grenades })
   }
 
   const chosenGun = GUN_CATALOG[gun]
@@ -236,7 +283,7 @@ export default function LoadoutModal({ opIndex, opName, label, cta, walletAddres
 
           {weaponOnly && (
             <p className="text-[11px] text-slate-500 -mt-2">
-              Face-Off stakes real G$ — combat stats are the same for both fighters. Your weapon shows up cosmetically; ammo, attachments, and field kit don&apos;t apply here.
+              Face-Off stakes real G$ — combat stats are the same for both fighters. Your weapon shows up cosmetically; ammo, attachments, field kit, and consumables don&apos;t apply here.
             </p>
           )}
 
@@ -304,6 +351,23 @@ export default function LoadoutModal({ opIndex, opName, label, cta, walletAddres
                       onClick={() => setKit((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n })} />
                   )
                 })}
+              </div>
+            )}
+          </section>
+          )}
+
+          {/* Consumables — bought stock, carried in for this run only */}
+          {!weaponOnly && (
+          <section>
+            <p className="text-[11px] uppercase tracking-[0.2em] font-bold text-slate-500 mb-2">Consumables</p>
+            {maxPlates === 0 && maxGrenades === 0 ? (
+              <p className="text-[11px] text-slate-600">Buy armor plates and grenades in the Marketplace to bring them into a fight.</p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <Stepper Icon={Shield} title="Armor Plates" accent="#7fd6ff" value={plates} max={maxPlates} onChange={setPlatesTake}
+                  sub={`${supplyData?.plates ?? 0} in stock · up to ${FPS_TUNING.ARMOR.CARRY} per run`} />
+                <Stepper Icon={Bomb} title="Frag Grenades" accent="#ffb347" value={grenades} max={maxGrenades} onChange={setGrenadesTake}
+                  sub={`${supplyData?.grenades ?? 0} in stock · up to ${FPS_TUNING.GRENADE_CARRY} per run`} />
               </div>
             )}
           </section>

@@ -76,6 +76,18 @@ function FightInner() {
     [searchParams],
   );
 
+  // Consumables chosen on the Loadout screen (/fight?plates=N&grenades=N) — absent
+  // only for a quick bot fight (/fight with no op), which skips the Loadout screen
+  // entirely, so that still auto-carries the full stock as before.
+  const platesParam = searchParams.get('plates');
+  const grenadesParam = searchParams.get('grenades');
+  const chosenSupplies = useMemo(
+    () => (platesParam !== null || grenadesParam !== null
+      ? { plates: Number(platesParam ?? 0) || 0, grenades: Number(grenadesParam ?? 0) || 0 }
+      : fightSupplies.supplies),
+    [platesParam, grenadesParam, fightSupplies.supplies],
+  );
+
   // Each op opens a server-authoritative fight session as it BEGINS (the token that
   // fixes wallet + level + start time server-side), then records the win on CLEAR.
   // The backend applies the real XP → rank → G$ and advances the PvE level. If the
@@ -110,7 +122,7 @@ function FightInner() {
         startMission={startMission}
         resumeLevel={pveLevel}
         walletAddress={walletAddress}
-        supplies={fightSupplies.supplies}
+        supplies={chosenSupplies}
         onSupplyUsed={fightSupplies.onSupplyUsed}
         accountRank={accountRank}
         accountXp={accountXp}
