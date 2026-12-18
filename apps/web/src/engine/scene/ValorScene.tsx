@@ -37,6 +37,9 @@ import {
   type GeneratedRoom,
 } from '../fps/endless';
 import { dressingFor, dressingColliders, type PropSpec } from './setDressing';
+import { useFestive } from '@/lib/festive';
+import { WinterSnow } from './WinterSnow';
+import { WinterLights } from './WinterLights';
 import { useSurvivalRearm, NeedArmError, type RearmAction } from '@/hooks/useSurvivalRearm';
 import { useGauntlet, type GauntletBoardRow, type SeasonInfo } from '@/hooks/useGauntlet';
 import { assistPull, LOCK_BREAK_PX } from '../input/aimAssist';
@@ -156,7 +159,53 @@ function SkyDome({ top, bottom }: { top: string; bottom: string }) {
  *  loaded PBR maps) and passed down, so one material serves every prop of a kind. */
 type PropMaterials = Record<'barrelA' | 'barrelB' | 'crate' | 'sandbag' | 'rubble', THREE.Material>;
 
-function Prop({ kind, x, z, rot, mats }: PropSpec & { mats: PropMaterials }) {
+/** Wrapping paper and ribbon, shared by every present in the level. */
+const GIFT_MATS = {
+  red:   new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.55, envMapIntensity: 0.3 }),
+  green: new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.55, envMapIntensity: 0.3 }),
+  gold:  new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.35, metalness: 0.3, envMapIntensity: 0.6 }),
+  berry: new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.4, envMapIntensity: 0.4 }),
+};
+
+/** A cube present with a ribbon cross, and optionally a bow on top. `y` is its centre. */
+function GiftBoxMesh({ size, y, box, ribbon, bow = false }: { size: number; y: number; box: THREE.Material; ribbon: THREE.Material; bow?: boolean }) {
+  const e = 0.012;                       // ribbon sits just proud of the box
+  const band = size * 0.18;
+  return (
+    <group position={[0, y, 0]}>
+      <mesh castShadow receiveShadow>
+        <boxGeometry args={[size, size, size]} />
+        <primitive object={box} attach="material" />
+      </mesh>
+      <mesh>
+        <boxGeometry args={[band, size + e * 2, size + e * 2]} />
+        <primitive object={ribbon} attach="material" />
+      </mesh>
+      <mesh>
+        <boxGeometry args={[size + e * 2, size + e * 2, band]} />
+        <primitive object={ribbon} attach="material" />
+      </mesh>
+      {bow && (
+        <group position={[0, size / 2 + 0.03, 0]}>
+          <mesh rotation={[0, 0, 0.55]} position={[-0.07, 0.02, 0]}>
+            <boxGeometry args={[0.14, 0.05, 0.07]} />
+            <primitive object={ribbon} attach="material" />
+          </mesh>
+          <mesh rotation={[0, 0, -0.55]} position={[0.07, 0.02, 0]}>
+            <boxGeometry args={[0.14, 0.05, 0.07]} />
+            <primitive object={ribbon} attach="material" />
+          </mesh>
+          <mesh>
+            <sphereGeometry args={[0.04, 8, 6]} />
+            <primitive object={ribbon} attach="material" />
+          </mesh>
+        </group>
+      )}
+    </group>
+  );
+}
+
+function Prop({ kind, x, z, rot, mats, winter }: PropSpec & { mats: PropMaterials; winter: boolean }) {
   if (kind === 'barrels') {
     const drums = [mats.barrelA, mats.barrelB, mats.barrelA];
     return (
@@ -169,6 +218,18 @@ function Prop({ kind, x, z, rot, mats }: PropSpec & { mats: PropMaterials }) {
             <primitive object={drums[i]} attach="material" />
           </mesh>
         ))}
+      </group>
+    );
+  }
+  if (kind === 'crates' && winter) {
+    // Winter: the same two stacked boxes (same footprint, so the collider the sim
+    // was built with still matches), wrapped as presents.
+    return (
+      <group position={[x, 0, z]} rotation={[0, rot, 0]}>
+        <GiftBoxMesh size={0.66} y={0.33} box={GIFT_MATS.red} ribbon={GIFT_MATS.gold} />
+        <group position={[0.12, 0, -0.1]} rotation={[0, 0.4, 0]}>
+          <GiftBoxMesh size={0.5} y={0.66 + 0.25} box={GIFT_MATS.green} ribbon={GIFT_MATS.berry} bow />
+        </group>
       </group>
     );
   }
@@ -213,8 +274,8 @@ function Prop({ kind, x, z, rot, mats }: PropSpec & { mats: PropMaterials }) {
 
 /** Takes the prop list rather than deriving it, so the meshes you see and the
  *  colliders the sim was built with can never be two different scatters. */
-function SetDressing({ props, mats }: { props: PropSpec[]; mats: PropMaterials }) {
-  return <>{props.map((p, i) => <Prop key={i} {...p} mats={mats} />)}</>;
+function SetDressing({ props, mats, winter }: { props: PropSpec[]; mats: PropMaterials; winter: boolean }) {
+  return <>{props.map((p, i) => <Prop key={i} {...p} mats={mats} winter={winter} />)}</>;
 }
 
 function angleDiff(a: number, b: number): number {
@@ -978,7 +1039,10 @@ function FpsWorld({ hud, controls, audio, lowSpec, lightFx, minimal, mission, on
     () => [...mission.walls, ...mission.cover, ...dressingColliders(DRESSING)],
     [mission, DRESSING],
   );
-  const theme = themeForMission(mission);
+  // Winter look (lib/festive.ts): a pure re-skin. Same walls, cover, enemies and
+  // objectives; only light, colour, snow and set dressing change.
+  const winter = useFestive();
+  const theme = themeForMission(mission, winter);
   const outskirtsStyle: OutskirtsStyle = mission.zone === 'PROVING GROUND' ? 'proving'
     : mission.zone === 'THE RIFT' ? 'rift'
     : mission.zone === 'SURVIVAL' || mission.survival ? 'survival'
@@ -1189,9 +1253,9 @@ function FpsWorld({ hud, controls, audio, lowSpec, lightFx, minimal, mission, on
     [minimal],
   );
   const shellMaterials = useMemo(() => ({
-    floor: makeTriplanarMaterial(floorMaps, { color: theme.floorTint, roughness: 1, metalness: 0 }, { metresPerTile: 1.9, detail: 9.7, detailAmount: 0.6, macro: 0.11, macroAmount: 0.4, ...octaves }),
-    brick: makeTriplanarMaterial(brickMaps, { color: theme.wallTint, roughness: 1, metalness: 0 }, { metresPerTile: 1.7, detail: 9.3, detailAmount: 0.62, macro: 0.13, macroAmount: 0.3, ...octaves }),
-    plaster: makeTriplanarMaterial(plasterMaps, { color: theme.wallTint, roughness: 1, metalness: 0 }, { metresPerTile: 1.8, detail: 8.7, detailAmount: 0.68, macro: 0.13, macroAmount: 0.32, ...octaves }),
+    floor: makeTriplanarMaterial(floorMaps, { color: theme.floorTint, roughness: 1, metalness: 0 }, { metresPerTile: 1.9, snow: winter ? 0.7 : 0, detail: 9.7, detailAmount: 0.6, macro: 0.11, macroAmount: 0.4, ...octaves }),
+    brick: makeTriplanarMaterial(brickMaps, { color: theme.wallTint, roughness: 1, metalness: 0 }, { metresPerTile: 1.7, snow: winter ? 1 : 0, detail: 9.3, detailAmount: 0.62, macro: 0.13, macroAmount: 0.3, ...octaves }),
+    plaster: makeTriplanarMaterial(plasterMaps, { color: theme.wallTint, roughness: 1, metalness: 0 }, { metresPerTile: 1.8, snow: winter ? 1 : 0, detail: 8.7, detailAmount: 0.68, macro: 0.13, macroAmount: 0.32, ...octaves }),
     // Cover boxes are the surface you are most often pressed right up against —
     // the compound's pillars are these — so the detail octave bites hardest here
     // and the base tile is small, which puts the boards at a believable width
@@ -1213,11 +1277,11 @@ function FpsWorld({ hud, controls, audio, lowSpec, lightFx, minimal, mission, on
     // plus tint keep it distinct from the plaster DIVIDERS at 1.8 — which matters
     // for gameplay, not just looks: cover you can hide behind must never read as
     // wall you cannot.
-    plank: makeTriplanarMaterial(plasterMaps, { color: '#8a6f4e', roughness: 0.95, metalness: 0.05 }, { metresPerTile: 0.6, blend: true, detail: 8.3, detailAmount: 0.85, detailFade: [9, 20], macro: 0.16, macroAmount: 0.26, ...octaves }),
+    plank: makeTriplanarMaterial(plasterMaps, { color: '#8a6f4e', roughness: 0.95, metalness: 0.05 }, { metresPerTile: 0.6, blend: true, snow: winter ? 1 : 0, detail: 8.3, detailAmount: 0.85, detailFade: [9, 20], macro: 0.16, macroAmount: 0.26, ...octaves }),
     // The cap on top of a wall. Was a flat grey box, which read as the graybox it
     // was; concrete at a coarse tile makes it a poured coping instead.
-    coping: makeTriplanarMaterial(plasterMaps, { color: '#59565e', roughness: 0.9, metalness: 0 }, { metresPerTile: 1.3, detail: 9.1, detailAmount: 0.5, ...octaves }),
-  }), [floorMaps, brickMaps, plasterMaps, plankMaps, theme.floorTint, theme.wallTint, octaves]);
+    coping: makeTriplanarMaterial(plasterMaps, { color: '#59565e', roughness: 0.9, metalness: 0 }, { metresPerTile: 1.3, snow: winter ? 1 : 0, detail: 9.1, detailAmount: 0.5, ...octaves }),
+  }), [floorMaps, brickMaps, plasterMaps, plankMaps, theme.floorTint, theme.wallTint, octaves, winter]);
 
   /**
    * Set-dressing surfaces.
@@ -1238,17 +1302,17 @@ function FpsWorld({ hud, controls, audio, lowSpec, lightFx, minimal, mission, on
     // Two drum finishes so a cluster of three isn't a colour-matched set. World-space
     // texturing already gives each barrel a different patch of map; this varies the
     // tint on top of that.
-    barrelA: makeTriplanarMaterial(plankMaps, { color: '#6d5a46', roughness: 0.5, metalness: 0.45 }, { metresPerTile: 0.7, blend: true, detail: 7.7, detailAmount: 0.7 }),
-    barrelB: makeTriplanarMaterial(plankMaps, { color: '#54604c', roughness: 0.55, metalness: 0.4 }, { metresPerTile: 0.7, blend: true, detail: 7.7, detailAmount: 0.7 }),
+    barrelA: makeTriplanarMaterial(plankMaps, { color: '#6d5a46', roughness: 0.5, metalness: 0.45 }, { metresPerTile: 0.7, blend: true, snow: winter ? 1 : 0, detail: 7.7, detailAmount: 0.7 }),
+    barrelB: makeTriplanarMaterial(plankMaps, { color: '#54604c', roughness: 0.55, metalness: 0.4 }, { metresPerTile: 0.7, blend: true, snow: winter ? 1 : 0, detail: 7.7, detailAmount: 0.7 }),
     // Off the plank maps for the same reason the cover boxes are (see shellMaterials
     // above): a 0.8%-reflectance albedo made these read as black cubes rather than
     // the timber crates the tint is asking for. The drums above keep the plank maps —
     // they are metal at metalness 0.45, so the environment map carries them on
     // specular and a dark albedo is correct for an oil drum.
     crate: makeTriplanarMaterial(plasterMaps, { color: '#9c7a4c', roughness: 0.9, metalness: 0.02 }, { metresPerTile: 0.5, blend: true, detail: 7.3, detailAmount: 0.75 }),
-    sandbag: makeTriplanarMaterial(plasterMaps, { color: '#a2946c', roughness: 1, metalness: 0 }, { metresPerTile: 0.4, blend: true, detail: 7.1, detailAmount: 0.8 }),
-    rubble: makeTriplanarMaterial(brickMaps, { color: '#7c7880', roughness: 0.95, metalness: 0.03 }, { metresPerTile: 0.45, blend: true, detail: 7.7, detailAmount: 0.7 }),
-  }), [plankMaps, plasterMaps, brickMaps]);
+    sandbag: makeTriplanarMaterial(plasterMaps, { color: '#a2946c', roughness: 1, metalness: 0 }, { metresPerTile: 0.4, blend: true, snow: winter ? 1 : 0, detail: 7.1, detailAmount: 0.8 }),
+    rubble: makeTriplanarMaterial(brickMaps, { color: '#7c7880', roughness: 0.95, metalness: 0.03 }, { metresPerTile: 0.45, blend: true, snow: winter ? 1 : 0, detail: 7.7, detailAmount: 0.7 }),
+  }), [plankMaps, plasterMaps, brickMaps, winter]);
 
   useEffect(() => () => {
     for (const m of Object.values(shellMaterials)) m.dispose();
@@ -4262,7 +4326,13 @@ function FpsWorld({ hud, controls, audio, lowSpec, lightFx, minimal, mission, on
 
       {/* the land past the walls: hills rising above them, tree lines, houses, and
           grass on the floor. Scenery only — nothing in it collides (see Outskirts). */}
-      <Outskirts style={outskirtsStyle} endless={endless} minimal={minimal} viewZ={viewZOf} />
+      <Outskirts style={outskirtsStyle} endless={endless} minimal={minimal} viewZ={viewZOf} winter={winter} />
+
+      {/* Winter: falling snow, and strings of lights along the compound walls. The
+          lights are authored-ops only (endless streams its walls in and out), and both
+          are dropped on the lowest tier, which can't spare the draw calls. */}
+      {winter && <WinterSnow count={minimal ? 450 : lightFx ? 900 : 1400} />}
+      {winter && !minimal && !endless && <WinterLights walls={mission.walls} />}
 
       {/* armor plates / grenades dropped by the dead (placed per frame) */}
       {Array.from({ length: DROP_POOL }, (_, i) => (
@@ -4349,7 +4419,7 @@ function FpsWorld({ hud, controls, audio, lowSpec, lightFx, minimal, mission, on
           now — the footprints went into COLLIDERS above. Dropped on `minimal`
           (struggling desktop/laptop) to cut draw calls; the colliders stay, so on
           that tier alone the clutter is felt rather than seen. */}
-      {!minimal && <SetDressing props={DRESSING} mats={propMaterials} />}
+      {!minimal && <SetDressing props={DRESSING} mats={propMaterials} winter={winter} />}
 
       {/* waypoint beacon at the current objective */}
       <group ref={waypointRef}>

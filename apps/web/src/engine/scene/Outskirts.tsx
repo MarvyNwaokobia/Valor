@@ -63,6 +63,40 @@ const PALETTES: Record<OutskirtsStyle, Palette> = {
   },
 };
 
+// Winter: the same four places under snow. Terrain goes white-blue, roofs carry
+// snow, pines frost over, and the windows glow warm against it (the cosiest thing
+// on screen, which is the point). Night keeps its blue: moonlit snow, not daylight.
+const WINTER_PALETTES: Record<OutskirtsStyle, Palette> = {
+  ashfall: {
+    low: '#e4ecf6', mid: '#cdd9e8', high: '#b4c4da',
+    leaf: '#9aa39a', pine: '#4d7266', bark: '#4a3a2a', dead: '#5a4e48',
+    wall: '#d8cfc0', roof: '#f2f6fb', trim: '#6a5646',
+    window: '#ffcf8a', windowGlow: 1.1,
+    grass: '#a9b8b0', grassTip: '#eef4f8',
+  },
+  proving: {
+    low: '#ecd3c4', mid: '#d5bcb8', high: '#b7a5b0',
+    leaf: '#8c8680', pine: '#486260', bark: '#3f3024', dead: '#4a3e3c',
+    wall: '#d9bfa5', roof: '#f7e9e4', trim: '#4a3828',
+    window: '#ffb35c', windowGlow: 1.4,
+    grass: '#c9b9ae', grassTip: '#f6ece6',
+  },
+  rift: {
+    low: '#3d4f70', mid: '#34445f', high: '#283853',
+    leaf: '#2f4048', pine: '#24464c', bark: '#1d1a1c', dead: '#272a34',
+    wall: '#59627a', roof: '#8ea4c8', trim: '#1e1c24',
+    window: '#ffc070', windowGlow: 1.9,
+    grass: '#40607a', grassTip: '#8fb4d0',
+  },
+  survival: {
+    low: '#6a5a64', mid: '#54464f', high: '#3e323b',
+    leaf: '#4a3e40', pine: '#2e3a38', bark: '#24191a', dead: '#2a1d1e',
+    wall: '#6e5a60', roof: '#a89aa6', trim: '#2a1c1e',
+    window: '#ff6a52', windowGlow: 1.3,
+    grass: '#6a5a58', grassTip: '#9a8a88',
+  },
+};
+
 /** One terrain tile: a segmented plane with heights and vertex colours baked in. */
 function terrainGeometry(z0: number, opts: OutskirtsOpts, pal: Palette): THREE.BufferGeometry {
   const g = new THREE.PlaneGeometry(HALF_W * 2, TILE, 56, 16);
@@ -123,6 +157,24 @@ function windowGeometry(): THREE.BufferGeometry {
   return mergeGeometries(parts);
 }
 
+/** A pine cone-tree. In winter the upper boughs are painted snow-white by height. */
+function pineGeometry(pal: Palette, winter: boolean): THREE.BufferGeometry {
+  const g = new THREE.ConeGeometry(1, 1, 7).translate(0, 0.5, 0);
+  if (!winter) return g;
+  const base = new THREE.Color(pal.pine), snow = new THREE.Color('#e8f0f8');
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const col = new Float32Array(pos.count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    // y runs 0 (hem) to 1 (tip): green at the hem, mostly white from the middle up.
+    const t = Math.min(1, Math.max(0, (pos.getY(i) - 0.12) / 0.7));
+    c.copy(base).lerp(snow, t * t * 0.9);
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
 /** A tuft: three thin blades fanned around the root, tip colour by vertex height. */
 function tuftGeometry(pal: Palette): THREE.BufferGeometry {
   const base = new THREE.Color(pal.grass), tip = new THREE.Color(pal.grassTip);
@@ -141,8 +193,10 @@ function tuftGeometry(pal: Palette): THREE.BufferGeometry {
   return g;
 }
 
-export function Outskirts({ style, endless, minimal, viewZ }: {
+export function Outskirts({ style, endless, minimal, viewZ, winter = false }: {
   style: OutskirtsStyle;
+  /** Snowy palettes: white terrain, snow-roofed houses, frosted pines. */
+  winter?: boolean;
   endless: boolean;
   /** Lowest quality tier: no grass, half the trees. */
   minimal: boolean;
@@ -150,7 +204,7 @@ export function Outskirts({ style, endless, minimal, viewZ }: {
   viewZ: () => number;
 }) {
   const opts = useMemo<OutskirtsOpts>(() => ({ ends: !endless }), [endless]);
-  const pal = PALETTES[style];
+  const pal = winter ? WINTER_PALETTES[style] : PALETTES[style];
   const treesPerTile = minimal ? 22 : 46;
 
   // Materials: lambert + vertex colours — cheap, fogged, lit by the zone's sun.
@@ -161,18 +215,20 @@ export function Outskirts({ style, endless, minimal, viewZ }: {
     trunk: new THREE.MeshLambertMaterial({ color: pal.bark }),
     dead: new THREE.MeshLambertMaterial({ color: pal.dead }),
     leaf: new THREE.MeshLambertMaterial({ color: pal.leaf, flatShading: true }),
-    pine: new THREE.MeshLambertMaterial({ color: pal.pine, flatShading: true }),
+    // Winter pines carry per-vertex colour (snow on the upper boughs), so the
+    // material colour must be white or it would tint that away.
+    pine: new THREE.MeshLambertMaterial(winter ? { vertexColors: true, flatShading: true } : { color: pal.pine, flatShading: true }),
     grass: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }),
-  }), [pal]);
+  }), [pal, winter]);
   const geos = useMemo(() => ({
     trunk: new THREE.CylinderGeometry(0.12, 0.2, 1, 6).translate(0, 0.5, 0),
     deadTrunk: new THREE.CylinderGeometry(0.06, 0.18, 1, 5).translate(0, 0.5, 0),
     round: new THREE.IcosahedronGeometry(1, 0),
-    pine: new THREE.ConeGeometry(1, 1, 7).translate(0, 0.5, 0),
+    pine: pineGeometry(pal, winter),
     house: houseGeometry(pal),
     window: windowGeometry(),
     tuft: tuftGeometry(pal),
-  }), [pal]);
+  }), [pal, winter]);
   useEffect(() => () => {
     Object.values(mats).forEach((m) => m.dispose());
     Object.values(geos).forEach((g) => g.dispose());
@@ -199,7 +255,8 @@ export function Outskirts({ style, endless, minimal, viewZ }: {
   const houseRef = useRef<THREE.InstancedMesh>(null);
   const windowRef = useRef<THREE.InstancedMesh>(null);
   const grassRef = useRef<THREE.InstancedMesh>(null);
-  const grassPerTile = minimal ? 0 : 560;
+  // No grass under snow: the tufts read as white spikes, and it saves a draw call.
+  const grassPerTile = minimal || winter ? 0 : 560;
   const shownBase = useRef<number | null>(null);
 
   /** Rewrite every instance for the tiles starting at `tiles`. */
@@ -260,7 +317,7 @@ export function Outskirts({ style, endless, minimal, viewZ }: {
     for (const r of [trunkRef, deadRef, roundRef, pineRef, houseRef, windowRef, grassRef]) if (r.current) r.current.count = 0;
     if (!endless) layout(fixedTiles);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [endless, style, minimal]);
+  }, [endless, style, minimal, winter]);
 
   useFrame(() => {
     if (!endless) return;
