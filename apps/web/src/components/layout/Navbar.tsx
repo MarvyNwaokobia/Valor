@@ -10,6 +10,10 @@ import { CLASS_DEFINITIONS } from '@/lib/classes'
 import { useAudio } from '@/hooks/useAudio'
 import { Volume2, VolumeX, HelpCircle } from 'lucide-react'
 import { NotificationBell } from './NotificationBell'
+import { useFestive } from '@/lib/festive'
+import Garland from '@/components/festive/Garland'
+import FestiveToggle from '@/components/festive/FestiveToggle'
+import { SantaHat } from '@/components/festive/FestiveArt'
 
 function AudioToggle() {
   const { muted, toggleMute } = useAudio()
@@ -41,6 +45,7 @@ export default function Navbar() {
   const { formatted: gBalance } = useGBalance(address)
 
   const classDef = player?.character_class ? CLASS_DEFINITIONS[player.character_class] : null
+  const festive  = useFestive()
 
   // Landing page is fullscreen — navbar competes with it
   if (!address) return null
@@ -85,6 +90,9 @@ export default function Navbar() {
               className="h-7 w-auto"
               style={{ filter: 'drop-shadow(0 0 10px rgba(234,179,8,0.35))' }}
             />
+            {festive && (
+              <SantaHat style={{ position: 'absolute', left: -5, top: -9, width: 19, height: 'auto', transform: 'rotate(-14deg)' }} />
+            )}
             {/* Logo only on a phone held upright — the word crowded the bar. */}
             <span className="hidden sm:inline">VALOR</span>
           </Link>
@@ -174,9 +182,13 @@ export default function Navbar() {
             <HelpCircle size={17} />
           </Link>
           <div className="shrink-0"><AudioToggle /></div>
+          <div className="shrink-0 hidden sm:block"><FestiveToggle /></div>
           <div className="shrink-0"><ConnectButton /></div>
         </div>
       </div>
+
+      {/* String of lights hanging off the bottom edge of the bar */}
+      {festive && <Garland style={{ top: '100%' }} />}
     </nav>
   )
 }

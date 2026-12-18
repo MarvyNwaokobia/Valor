@@ -434,3 +434,44 @@ body {
   /* desktop has no bottom tab bar */
   .app-shell > main { padding-bottom: 2rem; }
 }
+
+/* ── Winter theme (see lib/festive.ts; the whole layer is date-gated) ─────── */
+
+/* Faint seasonal colour over every page: pine green low left, berry red low
+   right, ice up top. `screen` so it only ever adds light to the dark ground. */
+.festive-wash {
+  background:
+    radial-gradient(ellipse 55% 38% at 0% 100%, rgba(22, 163, 74, 0.16), transparent 70%),
+    radial-gradient(ellipse 55% 38% at 100% 100%, rgba(220, 38, 38, 0.15), transparent 70%),
+    radial-gradient(ellipse 80% 22% at 50% 0%, rgba(147, 197, 253, 0.10), transparent 75%);
+  mix-blend-mode: screen;
+}
+
+/* Bulbs and tree lights. Colour is a fill on the SVG shape; the glow is a
+   drop-shadow so it follows the bulb outline. */
+.festive-light { transform-box: fill-box; transform-origin: center; }
+.festive-light-red   { fill: #ef4444; filter: drop-shadow(0 0 3px rgba(239, 68, 68, 0.95)); }
+.festive-light-gold  { fill: #fde047; filter: drop-shadow(0 0 3px rgba(253, 224, 71, 0.95)); }
+.festive-light-green { fill: #4ade80; filter: drop-shadow(0 0 3px rgba(74, 222, 128, 0.95)); }
+.festive-light-ice   { fill: #bae6fd; filter: drop-shadow(0 0 3px rgba(186, 230, 253, 0.95)); }
+.festive-star { filter: drop-shadow(0 0 5px rgba(253, 224, 71, 0.85)); }
+
+@keyframes festive-twinkle {
+  0%, 100% { opacity: 1; }
+  45%      { opacity: 0.35; }
+  60%      { opacity: 0.9; }
+}
+@keyframes festive-sway {
+  0%, 100% { transform: rotate(-1.5deg); }
+  50%      { transform: rotate(1.5deg); }
+}
+@keyframes festive-bob {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-3px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .festive-light { animation: festive-twinkle 2.4s ease-in-out infinite; }
+  .festive-sway  { animation: festive-sway 5s ease-in-out infinite; transform-origin: 50% 100%; }
+  .festive-bob   { animation: festive-bob 3.4s ease-in-out infinite; }
+}
