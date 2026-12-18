@@ -79,6 +79,16 @@ export interface TriplanarOptions {
   macro?: number;
   /** How strongly macro variation tints, 0..1. */
   macroAmount?: number;
+  /**
+   * Winter: paint snow on the surface, 0..1 = how much of the upward-facing area
+   * it covers (1 = every top face fully white, 0.6 = patchy with bare ground
+   * showing through). Also dusts a little frost on vertical faces. Pure ALU in
+   * world space (two octaves of value noise, no texture fetch), so it costs
+   * nothing on the lowest tier and adds no draw calls: caps on walls, cover and
+   * props, and the white ground, all come from this one block of shader.
+   * 0 / undefined = off, and the code is not compiled in at all.
+   */
+  snow?: number;
 }
 
 type StandardParams = THREE.MeshStandardMaterialParameters;
@@ -137,12 +147,15 @@ export function makeTriplanarMaterial(
     uTriFade: { value: new THREE.Vector2(detailFade[0], detailFade[1]) },
     uTriMacro: { value: macro },
     uTriMacroAmt: { value: opts.macroAmount ?? 0.34 },
+    uSnowCover: { value: opts.snow ?? 0 },
   };
+  const snow = (opts.snow ?? 0) > 0;
 
   const defines = [
     blend ? 'blend' : 'hard',
     detail > 0 ? 'detail' : '',
     macro > 0 ? 'macro' : '',
+    snow ? 'snow' : '',
   ].filter(Boolean).join('+');
 
   mat.onBeforeCompile = (shader) => {
@@ -166,7 +179,7 @@ export function makeTriplanarMaterial(
     // detail and macro octaves are a MODULATION, not the surface, so taking them
     // off the dominant axis alone is indistinguishable and keeps them at one fetch
     // apiece instead of three.
-    const helpers = blend ? `${HARD_HELPERS}\n${BLEND_HELPERS}` : HARD_HELPERS;
+    const helpers = (blend ? `${HARD_HELPERS}\n${BLEND_HELPERS}` : HARD_HELPERS) + (snow ? `\n${SNOW_HELPERS}` : '');
     const modulation = detail > 0 || macro > 0
       ? OCTAVES.replace('/*DETAIL*/', detail > 0 ? DETAIL_OCTAVE : '').replace('/*MACRO*/', macro > 0 ? MACRO_OCTAVE : '')
       : '';
@@ -175,9 +188,15 @@ export function makeTriplanarMaterial(
       .replace('#include <common>', `#include <common>\n${VARYINGS}\n${FRAG_UNIFORMS}`)
       // Helpers go in just above main(), where every sampler uniform is declared.
       .replace('void main() {', `${helpers}\nvoid main() {`)
-      .replace('#include <map_fragment>', (blend ? BLEND_MAP : HARD_MAP).replace('/*OCTAVES*/', modulation))
+      .replace(
+        '#include <map_fragment>',
+        (blend ? BLEND_MAP : HARD_MAP)
+          .replace('/*OCTAVES*/', modulation)
+          .replace('/*SNOWDECL*/', snow ? 'float triSnow = 0.0;' : '')
+          .replace('/*SNOW*/', snow ? SNOW_APPLY : ''),
+      )
       .replace('#include <roughnessmap_fragment>', blend ? BLEND_ROUGH : HARD_ROUGH)
-      .replace('#include <normal_fragment_maps>', blend ? BLEND_NORMAL : HARD_NORMAL);
+      .replace('#include <normal_fragment_maps>', (blend ? BLEND_NORMAL : HARD_NORMAL) + (snow ? SNOW_FLATTEN : ''));
   };
 
   // three caches compiled programs by material properties, and onBeforeCompile edits
@@ -204,6 +223,7 @@ uniform float uTriDetailAmt;
 uniform vec2 uTriFade;
 uniform float uTriMacro;
 uniform float uTriMacroAmt;
+uniform float uSnowCover;
 
 // Wrapped world position, in texture units.
 vec3 triPos() {
@@ -269,22 +289,26 @@ vec4 triSample( sampler2D t, vec3 p, vec3 n, vec3 w ) {
 // chunk's would be.
 
 const HARD_MAP = /* glsl */`
+/*SNOWDECL*/
 #ifdef USE_MAP
   vec3 triP = triPos();
   vec3 triN = normalize( vTriNrm );
   int triA = triAxis( triN );
   diffuseColor *= texture2D( map, triUv( triP, triN, triA ) );
   /*OCTAVES*/
+  /*SNOW*/
 #endif
 `;
 
 const BLEND_MAP = /* glsl */`
+/*SNOWDECL*/
 #ifdef USE_MAP
   vec3 triP = triPos();
   vec3 triN = normalize( vTriNrm );
   vec3 triW = triWeights( triN );
   diffuseColor *= triSample( map, triP, triN, triW );
   /*OCTAVES*/
+  /*SNOW*/
 #endif
 `;
 
@@ -379,4 +403,48 @@ const BLEND_NORMAL = /* glsl */`
   vec3 triWorldN = normalize( nx.zyx * triWn.x + ny.xzy * triWn.y + nz.xyz * triWn.z );
   normal = normalize( ( viewMatrix * vec4( triWorldN, 0.0 ) ).xyz );
 #endif
+`;
+
+// ── Snow ───────────────────────────────────────────────────────────────────────
+// Winter coat, applied after every other octave so it sits on top of the material.
+// `triSnow` (0..1) is kept for the normal chunk below, which flattens the surface
+// bump wherever snow lies: brick joints showing through a white cap read as paint.
+
+const SNOW_HELPERS = /* glsl */`
+float triSnowHash( vec2 p ) {
+  p = fract( p * vec2( 123.34, 456.21 ) );
+  p += dot( p, p + 45.32 );
+  return fract( p.x * p.y );
+}
+float triSnowVN( vec2 p ) {
+  vec2 i = floor( p ), f = fract( p );
+  f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( triSnowHash( i ), triSnowHash( i + vec2( 1.0, 0.0 ) ), f.x ),
+              mix( triSnowHash( i + vec2( 0.0, 1.0 ) ), triSnowHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+}
+`;
+
+const SNOW_APPLY = /* glsl */`
+  {
+    // Up-facing = snow lies there. Wall tops, cover tops, the whole floor.
+    float snUp = smoothstep( 0.55, 0.92, triN.y );
+    // Noise lookup plane: world XZ for horizontal faces; for walls, along-the-wall
+    // and height, so the frost is blotchy instead of striped up the wall.
+    vec2 snQ = mix( vec2( vTriPos.x + vTriPos.z, vTriPos.y ), vTriPos.xz, snUp );
+    float snN = triSnowVN( snQ * 0.55 ) * 0.62 + triSnowVN( snQ * 1.9 + 7.1 ) * 0.38;
+    float snCap = snUp * smoothstep( 1.0 - uSnowCover - 0.1, 1.0 - uSnowCover + 0.1, snN );
+    // Snow clinging to vertical faces: crisp patches, banded where it would really
+    // settle (drifted against the foot of a wall, and built up along the top), with
+    // the middle of the wall left mostly bare. Soft, wall-wide blotches read as
+    // smoke, so the noise is finer and the threshold tight.
+    float snBand = max( smoothstep( 2.7, 3.35, vTriPos.y ) * 0.6, ( 1.0 - smoothstep( 0.15, 0.6, vTriPos.y ) ) * 0.9 ) + 0.05;
+    float snN2 = triSnowVN( snQ * 1.7 + 3.3 ) * 0.6 + triSnowVN( snQ * 4.1 ) * 0.4;
+    float snSide = ( 1.0 - snUp ) * snBand * smoothstep( 0.42, 0.55, snN2 );
+    triSnow = clamp( snCap + snSide, 0.0, 1.0 );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.66, 0.71, 0.8 ), triSnow );
+  }
+`;
+
+const SNOW_FLATTEN = /* glsl */`
+  normal = normalize( mix( normal, nonPerturbedNormal, triSnow * 0.9 ) );
 `;

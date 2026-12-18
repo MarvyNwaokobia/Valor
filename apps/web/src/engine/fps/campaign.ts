@@ -12,6 +12,7 @@
 
 import type { CoverBox, EnemySpec, Attachment } from './index';
 import type { GunId } from '../combat/GunStats';
+import { WINTER_ZONE_THEMES } from './winter';
 
 export interface Objective {
   text: string;
@@ -494,9 +495,10 @@ function darken(hex: string, f: number): string {
   return rgbToHex(r * f, g * f, b * f);
 }
 
-/** The effective theme for an op: its zone base, dimmed by how deep it sits in the zone. */
-export function themeForMission(m: Mission): ZoneTheme {
-  const base = ZONE_THEMES[m.zone] ?? ZONE_THEMES.ASHFALL;
+/** The effective theme for an op: its zone base (the winter set when `winter`), dimmed by how deep it sits in the zone. */
+export function themeForMission(m: Mission, winter = false): ZoneTheme {
+  const table = winter ? WINTER_ZONE_THEMES : ZONE_THEMES;
+  const base = table[m.zone] ?? table.ASHFALL;
   const zoneOps = CAMPAIGN.filter((x) => x.zone === m.zone);
   const k = zoneOps.indexOf(m);
   const n = zoneOps.length;
