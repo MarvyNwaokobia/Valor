@@ -37,6 +37,13 @@ export default function GroupsPage() {
         <p className="text-slate-500 text-xs mt-3">Universities and communities playing Valor. A group&apos;s score is every member&apos;s waves completed this season, added up.</p>
       </div>
 
+      {mine.locked && !mine.group && (
+        <p className="text-center text-[11px] text-amber-400/80 mb-5 px-3">
+          Heads up: while <b>{mine.locked.season}</b> is running, joining a group locks you to it
+          {mine.locked.ends_at ? ` until it ends on ${new Date(mine.locked.ends_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ' until it ends'}.
+        </p>
+      )}
+
       {list.isLoading ? (
         <div className="flex flex-col gap-2" aria-busy>
           {[0, 1, 2].map((i) => <div key={i} className="h-16 rounded-xl animate-pulse" style={{ background: 'rgba(255,255,255,0.04)' }} />)}

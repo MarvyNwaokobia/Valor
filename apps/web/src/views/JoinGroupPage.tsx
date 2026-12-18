@@ -67,6 +67,16 @@ export default function JoinGroupPage() {
     )
   }
 
+  // The season-lock rule, visible before anyone joins: once signed in, `mine.locked`
+  // is exact (it is the same global lock check the join/leave API enforces); before
+  // that we don't have it yet, so fall back to spotting a running battle/payout season
+  // from the public season data already on this page.
+  const lockNotice = mine.locked
+    ? { season: mine.locked.season, endsAt: mine.locked.ends_at }
+    : !address && season && !season.upcoming && !season.ended && (season.battle || season.payout_group)
+      ? { season: season.name, endsAt: season.ends_at }
+      : null
+
   const battle = season?.battle?.groups ?? null
   const rival = battle?.find((x) => x.slug !== slug)
   const mySide = battle?.find((x) => x.slug === slug)
@@ -124,6 +134,13 @@ export default function JoinGroupPage() {
             ))}
           </ol>
         )}
+
+      {lockNotice && !inThis && (
+        <p className="text-amber-400/80 text-xs mb-4">
+          Heads up: while <b>{lockNotice.season}</b> is running, joining locks you to {g.name}
+          {lockNotice.endsAt ? ` until it ends on ${new Date(lockNotice.endsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ' until it ends'}.
+        </p>
+      )}
 
       {!signedIn ? (
         <button
