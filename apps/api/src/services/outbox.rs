@@ -29,12 +29,19 @@ pub const GRACE_SECS: i64 = 180;
 const SENT_TIMEOUT_SECS: i64 = 300;
 /// Give up relaying after this many failed attempts (then it needs a look).
 const MAX_ATTEMPTS: i32 = 10;
-/// A community record is sent only by the player: after this many of their sends that
-/// did not land (reverted), it is dropped.
-const COMMUNITY_MAX_ATTEMPTS: i32 = 5;
-/// "Never" for the relay's grace timer: community records are player-only, so the worker
-/// must not pick them up (unsent ones would otherwise crowd out the sweep every pass).
+/// A record flagged `player_only` (the Telegram link) is sent only by the player: after
+/// this many of their sends that did not land (reverted), it is dropped.
+const PLAYER_ONLY_MAX_ATTEMPTS: i32 = 5;
+/// "Never" for the relay's grace timer: records flagged `player_only` are the player's
+/// alone, so the worker must not pick them up (unsent ones would otherwise crowd out the
+/// sweep every pass). Community changes used to be `player_only` too; they now fall back
+/// to the relay after `COMMUNITY_RELAY_GRACE_SECS` instead, so membership is never left
+/// permanently unrecorded on-chain just because a player never opened the app again.
 pub const PLAYER_ONLY_SECS: i64 = 10 * 365 * 24 * 60 * 60;
+/// How long a community change waits for the player's own wallet to send it (so
+/// GoodBuilders still sees it as player activity) before the relay sends the exact same
+/// signed record on their behalf.
+pub const COMMUNITY_RELAY_GRACE_SECS: i64 = 3 * 24 * 60 * 60;
 
 fn hex32(b: [u8; 32]) -> String { format!("0x{}", hex::encode(b)) }
 
@@ -146,8 +153,9 @@ pub async fn pending_for(db: &sqlx::PgPool, wallet: &str) -> Vec<Value> {
 /// can do this, and only while the record is still waiting.
 pub async fn mark_player_sent(db: &sqlx::PgPool, id: Uuid, wallet: &str, tx_hash: &str) -> bool {
     sqlx::query(
-        // A community record has no relay time (see PLAYER_ONLY_SECS); once the player has
-        // sent it, the worker gets to check it a couple of minutes later.
+        // Community and player_only records otherwise wait out a long grace period; once
+        // the player has sent one, the worker gets to check it a couple of minutes later
+        // instead of waiting for that to pass.
         "UPDATE onchain_outbox SET status = 'player_sent', tx_hash = $3, sent_at = now(),
                 relay_after = CASE WHEN kind = 'community' OR meta->>'player_only' = 'true' THEN now() + interval '2 minutes' ELSE relay_after END
          WHERE id = $1 AND wallet = $2 AND status = 'issued'",
@@ -220,13 +228,13 @@ async fn settle(db: &sqlx::PgPool, chain: &ChainWriter, row: Row, relay_now: boo
         }
     }
 
-    // A community change (or any record flagged `player_only`, like the Telegram one) is the
-    // player's alone: never relayed. If their transaction did
-    // not land (it reverted, or never got mined) the record goes back to waiting for the
-    // next time they open the app, until it has failed too many times.
-    if kind == SignedKind::Community || row.meta.get("player_only").and_then(|v| v.as_bool()) == Some(true) {
+    // A record flagged `player_only` (the Telegram link) is the player's alone: never
+    // relayed. If their transaction did not land (it reverted, or never got mined) the
+    // record goes back to waiting for the next time they open the app, until it has
+    // failed too many times.
+    if row.meta.get("player_only").and_then(|v| v.as_bool()) == Some(true) {
         if row.status == "player_sent" {
-            let give_up = row.attempts + 1 >= COMMUNITY_MAX_ATTEMPTS;
+            let give_up = row.attempts + 1 >= PLAYER_ONLY_MAX_ATTEMPTS;
             let _ = sqlx::query(
                 "UPDATE onchain_outbox
                  SET status = $2, attempts = attempts + 1, tx_hash = NULL, last_error = 'sent but did not land',
@@ -239,7 +247,9 @@ async fn settle(db: &sqlx::PgPool, chain: &ChainWriter, row: Row, relay_now: boo
         return "player_only";
     }
 
-    // 3. Relay it. Claim the row first so the worker and a relay request can't both send.
+    // 3. Relay it (a community change too, past its grace period or once the player's
+    // own send has had a chance and did not land — see COMMUNITY_RELAY_GRACE_SECS).
+    // Claim the row first so the worker and a relay request can't both send.
     let claimed = sqlx::query(
         "UPDATE onchain_outbox SET status = 'relaying', attempts = attempts + 1
          WHERE id = $1 AND status IN ('issued','player_sent')
@@ -586,14 +596,17 @@ mod e2e {
             .bind(hex32(reference)).fetch_one(&db).await.unwrap(), false).await, "final");
     }
 
-    /// Community changes are the player's own transaction and nothing else: never relayed,
-    /// a newer change replaces an unsent older one, and a send that did not land goes back
-    /// to waiting. Needs only a local chain with ValorGameRecord (no fork): skipped unless
+    /// Community changes go to the player's own wallet first (one prompt, counted as
+    /// player activity), but — unlike before — fall back to the relay after a grace
+    /// period or a failed self-send, so a join or leave is never left permanently
+    /// unrecorded on-chain. A newer change still replaces an unsent older one, and
+    /// leaving a community the chain never heard about still needs no transaction.
+    /// Needs only a local chain with ValorGameRecord (no fork): skipped unless
     /// COMMUNITY_E2E=1 with TEST_DATABASE_URL (empty DB) and the ChainWriter env set, the
     /// backend key funded, on chain id 42220.
     #[tokio::test]
     #[allow(non_snake_case)]
-    async fn community_changes_are_player_only() {
+    async fn community_changes_fall_back_to_relay() {
         if std::env::var("COMMUNITY_E2E").ok().as_deref() != Some("1") { return; }
         let db = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap()).await.unwrap();
         crate::migrate::run(&db).await.expect("migrations");
@@ -618,32 +631,36 @@ mod e2e {
         };
         let open = |db: sqlx::PgPool| async move {
             sqlx::query_as::<_, (Uuid, String, String, String, i32, bool)>(
-                "SELECT id, status, to_addr, data, attempts, relay_after > now() + interval '1 year'
+                "SELECT id, status, to_addr, data, attempts, relay_after > now() + interval '1 day'
                  FROM onchain_outbox WHERE kind = 'community' AND wallet = $1 ORDER BY created_at")
                 .bind(PLAYER).fetch_all(&db).await.unwrap()
         };
 
-        // 1. Joining issues one record with no relay time, flagged for the player to send.
+        // 1. Joining issues one record with a multi-day grace period, flagged for the
+        // player to send first — but an explicit relay request (the in-app fallback, or
+        // a test skipping the wait) now lands it instead of being refused.
         crate::services::community::record_change(&db, Some(&chain), PLAYER, "lautech").await;
         let rows = open(db.clone()).await;
         assert_eq!(rows.len(), 1);
         assert_eq!((rows[0].1.as_str(), rows[0].5), ("issued", true));
         let pending = pending_for(&db, PLAYER).await;
         assert_eq!(pending.iter().filter(|i| i["kind"] == "community" && i["player_sends"] == true).count(), 1);
-        assert_eq!(sweep(&db, &chain).await.0, 0, "the worker never picks a community record up");
-        assert_eq!(settle_id(&db, &chain, rows[0].0, true).await, "player_only", "a relay request is refused");
-        assert_eq!(open(db.clone()).await[0].1, "issued");
-        assert_eq!(chain.contract_community_seq(addr).await, 0, "nothing on chain: the relay did not send it");
+        assert_eq!(sweep(&db, &chain).await.0, 0, "the worker leaves it alone within its grace period");
+        assert_eq!(settle_id(&db, &chain, rows[0].0, true).await, "relayed", "a relay request now lands it");
+        let (st, by): (String, Option<String>) = sqlx::query_as("SELECT status, sent_by FROM onchain_outbox WHERE id = $1")
+            .bind(rows[0].0).fetch_one(&db).await.unwrap();
+        assert_eq!((st.as_str(), by.as_deref()), ("relayed", Some("relay")));
+        assert!(chain.contract_community_seq(addr).await > 0, "the relay sent it: membership landed on-chain anyway");
 
-        // 2. Switching before sending replaces the unsent record: one transaction.
+        // 2. Switching replaces the record the same way any other change does: one transaction.
         crate::services::community::record_change(&db, Some(&chain), PLAYER, "unilag").await;
         let rows = open(db.clone()).await;
-        assert_eq!(rows.iter().map(|r| r.1.as_str()).collect::<Vec<_>>(), vec!["failed", "issued"]);
+        assert_eq!(rows.iter().map(|r| r.1.as_str()).collect::<Vec<_>>(), vec!["relayed", "issued"]);
         let pending = pending_for(&db, PLAYER).await;
         assert_eq!(pending.iter().filter(|i| i["kind"] == "community").count(), 1);
         let (id2, _, to2, data2, _, _) = rows[1].clone();
 
-        // 3. The player's own wallet sends it, and it lands as theirs.
+        // 3. The player's own wallet sends this one, and it lands as theirs (not the relay's).
         let rc = send(to2.clone(), data2.clone()).await;
         assert_eq!(rc.from, addr, "the player is the transaction sender");
         assert_eq!(rc.status.map(|s| s.as_u64()), Some(1));
@@ -663,7 +680,8 @@ mod e2e {
         crate::services::community::issue_latest(&db, &chain, PLAYER).await;
         assert_eq!(open(db.clone()).await.len(), 2);
 
-        // 5. A send that never lands goes back to waiting (never to the relay), then gives up.
+        // 5. A send that never lands goes back to waiting, then the relay sends it instead
+        // of leaving it stuck (unlike before, it is never simply dropped).
         crate::services::community::record_change(&db, Some(&chain), PLAYER, "").await; // leave
         let rows = open(db.clone()).await;
         let leave = rows.last().unwrap().clone();
@@ -672,18 +690,11 @@ mod e2e {
         assert!(mark_player_sent(&db, leave.0, PLAYER, &bogus).await);
         assert_eq!(settle_id(&db, &chain, leave.0, false).await, "waiting");
         sqlx::query("UPDATE onchain_outbox SET sent_at = now() - interval '10 minutes' WHERE id = $1").bind(leave.0).execute(&db).await.unwrap();
-        assert_eq!(settle_id(&db, &chain, leave.0, false).await, "player_only");
-        let (st, attempts, h, far): (String, i32, Option<String>, bool) = sqlx::query_as(
-            "SELECT status, attempts, tx_hash, relay_after > now() + interval '1 year' FROM onchain_outbox WHERE id = $1")
+        assert_eq!(settle_id(&db, &chain, leave.0, false).await, "relayed", "the player's send did not land, so the relay sends it");
+        let (st, by): (String, Option<String>) = sqlx::query_as("SELECT status, sent_by FROM onchain_outbox WHERE id = $1")
             .bind(leave.0).fetch_one(&db).await.unwrap();
-        assert_eq!((st.as_str(), attempts, h, far), ("issued", 1, None, true));
-        for _ in 0..4 {
-            assert!(mark_player_sent(&db, leave.0, PLAYER, &bogus).await);
-            sqlx::query("UPDATE onchain_outbox SET sent_at = now() - interval '10 minutes' WHERE id = $1").bind(leave.0).execute(&db).await.unwrap();
-            settle_id(&db, &chain, leave.0, false).await;
-        }
-        let st: String = sqlx::query_scalar("SELECT status FROM onchain_outbox WHERE id = $1").bind(leave.0).fetch_one(&db).await.unwrap();
-        assert_eq!(st, "failed", "five sends that never landed and it is dropped");
+        assert_eq!((st.as_str(), by.as_deref()), ("relayed", Some("relay")));
+        assert_eq!(chain.contract_community_seq(addr).await as i64, seq2 + 1, "the leave landed on-chain via the relay");
 
         // 6. Leaving a community the chain never heard about needs no transaction.
         let other = "0x00000000000000000000000000000000000000bb";

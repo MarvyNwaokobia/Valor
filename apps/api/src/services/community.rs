@@ -6,9 +6,12 @@
 //!   1. The join / leave handler changes `group_members` (still the source of truth for
 //!      locks, boards and battles) and calls `record_change`, which logs the change in
 //!      `group_changes` and issues a backend-signed record into the outbox.
-//!   2. The web app picks it up like any outbox record and the player's wallet sends it.
-//!   3. Unlike every other record there is NO relay fallback: it is the player's own
-//!      transaction or nothing (see `outbox::settle`). It waits, valid for 90 days.
+//!   2. The web app picks it up like any outbox record and the player's wallet sends it
+//!      first, via the in-app "Sign" banner (one tap, no separate relay prompt).
+//!   3. Unlike most records the player gets a long head start — `COMMUNITY_RELAY_GRACE_SECS`,
+//!      not the usual few minutes — before the relay sends the very same signed record on
+//!      their behalf (see `outbox::settle`), so a join or leave is never left permanently
+//!      unrecorded on-chain just because a wallet never got around to signing it.
 //!
 //! A record carries the player's whole new state (a slug, "" = none) and a rising `seq`,
 //! so the chain never needs the history: a newer record replaces an unsent older one
@@ -78,12 +81,13 @@ pub async fn issue_latest(db: &sqlx::PgPool, chain: &ChainWriter, wallet: &str) 
 
     let tx = chain.sign_community(id, player, &slug, seq.max(0) as u64);
     debug_assert_eq!(tx.kind, SignedKind::Community);
-    // No relay: the grace period is "never". `player_sends` makes an external wallet
-    // show its one-tap "Sign" banner instead of handing the record away.
+    // `player_sends` makes an external wallet show its one-tap "Sign" banner instead of
+    // handing the record straight to the relay; the long grace period gives the player's
+    // own wallet first chance before the relay falls back to sending it instead.
     outbox::issue_after(
         db, &tx, wallet,
         json!({"player_sends": true, "change_id": change_id.to_string(), "slug": slug}),
-        outbox::PLAYER_ONLY_SECS,
+        outbox::COMMUNITY_RELAY_GRACE_SECS,
     ).await;
 }
 
