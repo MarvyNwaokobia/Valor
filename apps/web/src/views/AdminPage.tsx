@@ -221,20 +221,20 @@ export default function AdminPage() {
   const [selectedSeason, setSelectedSeason] = useState<string | 'all'>('all')
   const [stats, setStats] = useState<AdminStats | null>(null)
   const [onchain, setOnchain] = useState<OnchainRow[]>([])
-  const [newSeasonName, setNewSeasonName] = useState('Break Out')
-  // A season is a SCHEDULED window with a prize split, not just a name. These default
-  // to "Break Out": WAT midnight 29 Aug 2026 to WAT 23:59:59 31 Aug 2026, top 5 paid
-  // 70,000 G$ each and the next 5 paid 30,000 G$ each. datetime-local has no timezone
-  // of its own — it's interpreted in the BROWSER's local time on submit (see
-  // handleCreateSeason), so if you're not in WAT (UTC+1) adjust these two fields to
-  // the WAT-equivalent moment in your own timezone before scheduling.
-  const [seasonStart, setSeasonStart] = useState('2026-08-29T00:00')
-  const [seasonEnd, setSeasonEnd] = useState('2026-08-31T23:59')
+  const [newSeasonName, setNewSeasonName] = useState('')
+  // A season is a SCHEDULED window with a prize split, not just a name. The admin
+  // only has to type a name and pick dates — the tier defaults below already land
+  // on a clean 1,000,000 G$ pool (top 5 at 100,000 G$ each, next 10 at 50,000 G$
+  // each), so "just name it and schedule" works without touching the money fields.
+  // datetime-local has no timezone of its own — it's interpreted in the BROWSER's
+  // local time on submit (see handleCreateSeason).
+  const [seasonStart, setSeasonStart] = useState('')
+  const [seasonEnd, setSeasonEnd] = useState('')
   const [seasonWinners, setSeasonWinners] = useState(5)
-  const [seasonPerWinner, setSeasonPerWinner] = useState(70000)
+  const [seasonPerWinner, setSeasonPerWinner] = useState(100000)
   // Second tier is optional — 0 winners means "flat payout, no second tier".
-  const [seasonWinners2, setSeasonWinners2] = useState(5)
-  const [seasonPerWinner2, setSeasonPerWinner2] = useState(30000)
+  const [seasonWinners2, setSeasonWinners2] = useState(10)
+  const [seasonPerWinner2, setSeasonPerWinner2] = useState(50000)
   // Third tier is optional too — 0 winners means no third tier.
   const [seasonWinners3, setSeasonWinners3] = useState(0)
   const [seasonPerWinner3, setSeasonPerWinner3] = useState(0)
