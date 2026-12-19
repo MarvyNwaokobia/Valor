@@ -351,14 +351,7 @@ export default function SeasonalPage() {
             )}
           </>
         ) : (
-          <>
-            <WaveBoard seasonId={season?.id} highlightWallet={address} podium title="Season · Waves Completed" />
-            {myGroup.group && (
-              <div className="mt-10">
-                <WaveBoard seasonId={season?.id} groupSlug={myGroup.group.slug} highlightWallet={address} title={`${myGroup.group.name} · Waves Completed`} />
-              </div>
-            )}
-          </>
+          <WaveBoard seasonId={season?.id} highlightWallet={address} podium title="Season · Waves Completed" />
         )}
       </div>
     </div>
