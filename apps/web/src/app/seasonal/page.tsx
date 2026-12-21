@@ -21,6 +21,8 @@ import { Rajdhani } from 'next/font/google';
 import LoadingScreen from '@/components/ui/LoadingScreen';
 import Redirect from '@/components/ui/Redirect';
 import { useFightSupplies } from '@/hooks/useSupplies';
+import { useFestive } from '@/lib/festive';
+import Snowfall from '@/components/festive/Snowfall';
 
 // The tactical HUD face, same as /fight — exposed as a CSS var for the scene.
 const tactical = Rajdhani({
@@ -63,6 +65,10 @@ export default function SeasonalPage() {
   const { season, board, loading, refresh } = useSeasonalRun(address);
   const progress = useEndlessProgress(address, season?.id);
   const myGroup = useMyGroup(address);
+  // FestiveRoot stays quiet on this whole route (the in-run 3D scene paints its
+  // own winter look), but that leaves this lobby screen — a plain page, not the
+  // WebGL scene — with no snow at all. Same overlay FestiveRoot uses elsewhere.
+  const festive = useFestive();
   // The server refused a run because this wallet is not GoodDollar verified.
   const [needsVerify, setNeedsVerify] = useState(false);
 
@@ -176,6 +182,12 @@ export default function SeasonalPage() {
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto flex flex-col items-center px-6 py-10" style={{ background: '#04030c' }}>
+      {festive && (
+        <>
+          <div aria-hidden className="fixed inset-0 pointer-events-none festive-wash" style={{ zIndex: 44 }} />
+          <Snowfall />
+        </>
+      )}
       <AnimatePresence>
         {pickingLoadout && (
           <LoadoutModal

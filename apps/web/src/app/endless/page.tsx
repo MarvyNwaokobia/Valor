@@ -17,6 +17,8 @@ import IdentityVerification from '@/components/onboarding/IdentityVerification';
 import WaveBoard from '@/components/battle/WaveBoard';
 import LoadingScreen from '@/components/ui/LoadingScreen';
 import { useFightSupplies } from '@/hooks/useSupplies';
+import { useFestive } from '@/lib/festive';
+import Snowfall from '@/components/festive/Snowfall';
 
 const tactical = Rajdhani({
   subsets: ['latin'],
@@ -59,6 +61,10 @@ export default function EndlessPage() {
   const fightSupplies = useFightSupplies(address);
   const router = useRouter();
   const progress = useEndlessProgress(address); // no season id → Campaign Endless
+  // FestiveRoot stays quiet on this whole route (the in-run 3D scene paints its
+  // own winter look), but that leaves this lobby screen — a plain page, not the
+  // WebGL scene — with no snow at all. Same overlay FestiveRoot uses elsewhere.
+  const festive = useFestive();
 
   const [playing, setPlaying] = useState(false);
   const [startWave, setStartWave] = useState(1);
@@ -149,6 +155,12 @@ export default function EndlessPage() {
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto flex flex-col items-center px-6 py-10" style={{ background: '#04030c' }}>
+      {festive && (
+        <>
+          <div aria-hidden className="fixed inset-0 pointer-events-none festive-wash" style={{ zIndex: 44 }} />
+          <Snowfall />
+        </>
+      )}
       <AnimatePresence>
         {pickingLoadout && (
           <LoadoutModal
